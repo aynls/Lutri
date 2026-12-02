@@ -32,6 +32,7 @@ export const providerNames: Record<ProviderId, string> = {
   ark: "Volcengine",
   byteplus: "BytePlus",
   minimax: "MiniMax",
+  kling: "Kling AI",
   xai: "xAI",
   meta: "Meta",
   recraft: "Recraft",
@@ -41,6 +42,11 @@ export const providerNames: Record<ProviderId, string> = {
 export const minimaxEndpoints = {
   global: "https://api.minimax.io",
   mainland: "https://api.minimax.cn",
+} as const;
+
+export const klingEndpoints = {
+  global: "https://api-singapore.klingai.com",
+  mainland: "https://api-beijing.klingai.com",
 } as const;
 
 export function request(provider: ProviderId, url: string, body: Json): CompiledRequest {

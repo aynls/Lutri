@@ -15,7 +15,7 @@ import { McpSettings } from "./McpSettings";
 import { LlmSettings } from "./LlmSettings";
 import { localePreference, t, useLocale, type LocalePreference } from "../i18n";
 import { lt } from "../i18n/library";
-import { maxRequestCount, minimaxEndpoints, providerNames } from "../models/shared";
+import { klingEndpoints, maxRequestCount, minimaxEndpoints, providerNames } from "../models/shared";
 import type { ProviderId } from "../models/types";
 import { native } from "../services/native";
 import { getState, refreshUpscaleDevices, savePreferences, useApplication, type Preferences } from "../services/store";
@@ -27,6 +27,7 @@ import "./settings.css";
 
 type SettingsCategory = "general" | "providers" | "llm" | "storage" | "upscale" | "mcp";
 let providerWrites = Promise.resolve();
+const regionalEndpoints = { minimax: minimaxEndpoints, kling: klingEndpoints };
 
 function ProviderSettings({ provider, onError }: { provider: ProviderId; onError: (error: unknown) => void }) {
   const { preferences } = useApplication();
@@ -35,6 +36,7 @@ function ProviderSettings({ provider, onError }: { provider: ProviderId; onError
     [busy, setBusy] = useState(false),
     [checked, setChecked] = useState(false);
   const endpointRequired = provider === "ark" || provider === "byteplus";
+  const endpoints = provider === "minimax" || provider === "kling" ? regionalEndpoints[provider] : undefined;
   const configuration = preferences.providers[provider];
   const configured = present && (!endpointRequired || !!configuration?.endpoint?.trim());
   useEffect(() => {
@@ -68,17 +70,17 @@ function ProviderSettings({ provider, onError }: { provider: ProviderId; onError
         <CaretRightIcon className="provider-chevron" size={16} aria-hidden="true" />
       </summary>
       <div className="provider-fields">
-        {provider === "minimax" && (
-          <label htmlFor="minimax-api-region">
+        {endpoints && (
+          <label htmlFor={`${provider}-api-region`}>
             <span>{text("apiRegion")}</span>
             <Select
-              id="minimax-api-region"
-              value={configuration?.endpoint ?? minimaxEndpoints.global}
+              id={`${provider}-api-region`}
+              value={configuration?.endpoint ?? endpoints.global}
               disabled={busy}
               onValueChange={saveEndpoint}
             >
-              <option value={minimaxEndpoints.global}>{text("apiRegionGlobal")}</option>
-              <option value={minimaxEndpoints.mainland}>{text("apiRegionMainland")}</option>
+              <option value={endpoints.global}>{text("apiRegionGlobal")}</option>
+              <option value={endpoints.mainland}>{text("apiRegionMainland")}</option>
             </Select>
           </label>
         )}

@@ -1,4 +1,4 @@
-import type { Json } from "../domain/types";
+import type { Json, Parameters, Recovery } from "../domain/types";
 import { t } from "../i18n";
 import { request } from "../models/shared";
 import { resultMediaType } from "./media";
@@ -11,13 +11,40 @@ export const comfyKlingRequest = (url: string, body: Json) => ({
   authPrefix: "",
 });
 
-export function klingTaskResult(raw: Json) {
+export class KlingSubmissionRejected extends Error {}
+
+export function klingOfficialRecovery(submitUrl: string, id: string, key: "task_ids" | "external_task_ids"): Recovery {
+  const url = new URL("/tasks", submitUrl);
+  url.searchParams.set(key, id);
+  return { remoteId: id, statusUrl: url.href };
+}
+
+function responseError(response: Parameters): string {
+  if (response.code === 0) return t("invalidProviderResponse");
+  const message = string(response.message) || t("invalidProviderResponse");
+  return typeof response.code === "number" ? `${response.code}: ${message}` : message;
+}
+
+export function klingOfficialSubmission(raw: Json, submitUrl: string): Recovery {
+  const response = object(raw);
+  const id = string(object(response.data).id);
+  if (response.code === 0 && id) return klingOfficialRecovery(submitUrl, id, "task_ids");
+  if (typeof response.code === "number" && response.code >= 1000 && response.code < 5000)
+    throw new KlingSubmissionRejected(responseError(response));
+  throw new Error(responseError(response));
+}
+
+export function klingTaskResult(raw: Json, officialTaskId?: string) {
   const response = object(raw);
   if (response.error_type) throw new Error(String(response.error_type));
   if (response.status === "IN_QUEUE" || response.status === "IN_PROGRESS") return { done: false, images: [] };
-  if (response.code !== 0) throw new Error(string(response.message) || t("invalidProviderResponse"));
+  if (response.code !== 0) throw new Error(responseError(response));
 
-  const task = object(array(response.data)[0]);
+  const tasks = array(response.data).map(object);
+  const task = officialTaskId
+    ? tasks.find((entry) => entry.id === officialTaskId || entry.external_id === officialTaskId)
+    : tasks[0];
+  if (!task) throw new Error(t("providerTaskNotFound"));
   if (task.status === "submitted" || task.status === "processing") return { done: false, images: [] };
   if (task.status === "failed") throw new Error(string(task.message) || t("failed"));
   if (task.status !== "succeeded") throw new Error(t("invalidProviderResponse"));

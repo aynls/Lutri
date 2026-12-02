@@ -18,6 +18,7 @@ import { queryGenerationResult, recoveryFrom } from "../providers/recovery";
 import { newPollingWindow, pollUntilComplete, PollingTimeoutError } from "../providers/polling";
 import type { ModelCombination } from "../models/types";
 import { runwareResponse } from "../providers/runware";
+import { KlingSubmissionRejected } from "../providers/kling";
 import { assetData, assetExists, downloadAsset, native } from "./native";
 import { changeFeed, getState, refreshGallery, saveTask, updateState, mutateTasks } from "./store";
 import { prepareGenerationInputs } from "../create/prepareInputs";
@@ -542,7 +543,7 @@ async function runTask(id: string, action: TaskExecution) {
       task.compiledPrompt = submittedPrompt(compiled);
       task.submittedAt = Date.now();
       task.status = "submitting";
-      task.recovery = combination.initialRecovery?.(submissionId);
+      task.recovery = combination.initialRecovery?.(submissionId, compiled.url);
       delete task.polling;
       const claimed = await mutateTasks((tasks) => {
         const current = tasks.find((value) => value.id === task.id);
@@ -553,6 +554,7 @@ async function runTask(id: string, action: TaskExecution) {
       let response;
       try {
         response = await send(compiled);
+        task.recovery = recoveryFrom(combination, response, submissionId, compiled.url);
       } catch (error) {
         if (error instanceof HttpError) {
           task.httpStatus = error.status;
@@ -565,11 +567,17 @@ async function runTask(id: string, action: TaskExecution) {
             );
           }
         }
-        delete task.recovery;
-        task.status = "submission-failed";
+        const rejected =
+          error instanceof KlingSubmissionRejected ||
+          (error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408);
+        if (combination.provider === "kling" && task.recovery && !rejected) {
+          task.status = "submission-unknown";
+        } else {
+          delete task.recovery;
+          task.status = "submission-failed";
+        }
         throw error;
       }
-      task.recovery = recoveryFrom(combination, response, submissionId, compiled.url);
       task.providerTaskId = task.recovery?.remoteId ?? providerId(response);
       task.awaitingResults = !!task.recovery;
       if (task.recovery) task.polling = newPollingWindow();

@@ -12,7 +12,7 @@ English · [简体中文](README-sc.md) · [日本語](README-jp.md)
 
 Lutri is a desktop AI image generation workbench for creators. It brings together a wide range of image models and providers, with integrations tailored to each model and API. Explore different ways to express an idea with Prompt Writer, then refine the details with built-in local upscaling models.
 
-**12 model families · 15 providers · Multi-writer Prompt Writer · 4 local upscaling models**
+**12 model families · 16 providers · Multi-writer Prompt Writer · 4 local upscaling models**
 
 ![Lutri — Every model. Its full potential.](public/readme/banner.png)
 ![Lutri creation workspace](public/readme/readme-screen-shot.png)
@@ -34,13 +34,13 @@ Each model has its own strengths and ways of interpreting an idea. Lutri tailors
 | **Recraft** | Recraft v4.1, Recraft v4.1 pro, Recraft v4.1 utility, Recraft v4.1 utility pro, Recraft V4.1 Flash V2, Recraft v4 styles, Recraft v4 styles pro<br>**SVG:** Recraft V4 Vector, Recraft V4 Pro Vector, Recraft V4.1 Vector, Recraft V4.1 Pro Vector, Recraft V4 Styles Vector, Recraft V4 Styles Pro Vector |
 | **Ideogram** | Ideogram 4.6 via the official API, Ideogram 4.5, Ideogram 4.0 |
 | **MiniMax** | MiniMax H3-Image, MiniMax H3-Image HighSpeed |
-| **Kling** | Kling Image 4.0 via Runware, fal, and Comfy Router, with native 8K generation and ordered image sets |
+| **Kling** | Kling Image 4.0 via Runware, fal, Comfy Router, and Kling AI, with native 8K generation and ordered image sets |
 
 ### Providers
 
 Choose from the following providers and routing services to suit your workflow, model needs, and accounts:
 
-**Black Forest Labs · OpenAI · Google · xAI · Meta · Recraft · Ideogram · QwenCloud · Volcengine · BytePlus · fal · OpenRouter · Runware · Comfy Router · MiniMax**
+**Black Forest Labs · OpenAI · Google · xAI · Meta · Recraft · Ideogram · QwenCloud · Volcengine · BytePlus · fal · OpenRouter · Runware · Comfy Router · MiniMax · Kling AI**
 
 ## Prompt Writer ✒️
 

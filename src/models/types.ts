@@ -13,6 +13,7 @@ export type ProviderId =
   | "ark"
   | "byteplus"
   | "minimax"
+  | "kling"
   | "xai"
   | "meta"
   | "recraft"
@@ -138,7 +139,7 @@ export interface ModelCombination {
   documentationPath: string;
   validate: (draft: GenerationDraft) => ModelIssue[];
   compile: (context: CompileContext) => CompiledRequest;
-  initialRecovery?: (taskId: string) => Recovery;
+  initialRecovery?: (taskId: string, submitUrl: string) => Recovery;
   /** Use the final response's order for results planned together by the model. */
   deferPartialResults?: (parameters: Parameters) => boolean;
   outputCount: (parameters: Parameters) => number;

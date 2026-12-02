@@ -1,10 +1,10 @@
 import type { Json, Recovery, Parameters } from "../domain/types";
 import { request } from "../models/shared";
-import type { ModelCombination } from "../models/types";
+import type { CompiledRequest, ModelCombination } from "../models/types";
 import { HttpError, object, string } from "./transport";
 import { imageResults, responseMetadata, type RemoteImage } from "./results";
 import { runwareResponse } from "./runware";
-import { comfyKlingRequest, klingTaskResult } from "./kling";
+import { comfyKlingRequest, klingOfficialSubmission, klingTaskResult } from "./kling";
 import type { StatusQuery } from "./polling";
 
 export function recoveryFrom(
@@ -19,8 +19,11 @@ export function recoveryFrom(
   if (combination.protocol === "fal" && typeof data.request_id === "string")
     return { remoteId: data.request_id, statusUrl: string(data.status_url), resultUrl: string(data.response_url) };
   if (combination.protocol === "runware") return { remoteId: taskId };
-  if (combination.protocol === "kling" && combination.provider === "comfy" && typeof data.request_id === "string")
-    return { remoteId: data.request_id, statusUrl: `${submitUrl}/${encodeURIComponent(data.request_id)}` };
+  if (combination.protocol === "kling") {
+    if (combination.provider === "kling") return klingOfficialSubmission(response, submitUrl);
+    if (typeof data.request_id === "string")
+      return { remoteId: data.request_id, statusUrl: `${submitUrl}/${encodeURIComponent(data.request_id)}` };
+  }
   if (combination.protocol === "interactions" && typeof data.id === "string")
     return {
       remoteId: data.id,
@@ -36,16 +39,16 @@ export async function queryGenerationResult(
   recovery: Recovery,
   sendQuery: StatusQuery,
 ): Promise<{ done: boolean; images: RemoteImage[]; failures?: string[]; metadata?: Parameters }> {
-  const query =
-    combination.protocol === "runware"
-      ? request("runware", "https://api.runware.ai/v1", [{ taskType: "getResponse", taskUUID: recovery.remoteId }])
-      : recovery.statusUrl
-        ? combination.protocol === "kling" && combination.provider === "comfy"
-          ? comfyKlingRequest(recovery.statusUrl, null)
-          : request(combination.provider, recovery.statusUrl, null)
-        : undefined;
-  if (!query) throw new Error("Original task has no query URL");
-  if (combination.protocol !== "runware") {
+  let query: CompiledRequest;
+  if (combination.protocol === "runware") {
+    query = request("runware", "https://api.runware.ai/v1", [{ taskType: "getResponse", taskUUID: recovery.remoteId }]);
+  } else {
+    const { statusUrl } = recovery;
+    if (!statusUrl) throw new Error("Original task has no query URL");
+    query =
+      combination.protocol === "kling" && combination.provider === "comfy"
+        ? comfyKlingRequest(statusUrl, null)
+        : request(combination.provider, statusUrl, null);
     query.method = "GET";
     if (combination.protocol === "interactions") query.headers = { "Api-Revision": "2026-05-20" };
     delete query.body;
@@ -81,7 +84,8 @@ export async function queryGenerationResult(
     response = await sendQuery(query);
   }
   if (combination.protocol === "runware") return runwareResponse(response, recovery.remoteId, "poll");
-  if (combination.protocol === "kling") return klingTaskResult(response);
+  if (combination.protocol === "kling")
+    return klingTaskResult(response, combination.provider === "kling" ? recovery.remoteId : undefined);
   if (data.errors) throw new Error(JSON.stringify(data.errors));
   if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
     throw new Error(JSON.stringify(response));

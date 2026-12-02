@@ -12,7 +12,7 @@
 
 Lutri は、クリエイターのためのデスクトップ AI 画像生成ワークベンチです。多彩な画像生成モデルとプロバイダーを集め、それぞれのモデルと API に合わせて個別に対応。プロンプト Writer で一つのアイデアからさまざまな表現を探り、内蔵のローカル超解像モデルで細部を磨けます。
 
-**12 のモデルシリーズ · 15 のプロバイダー · 複数の AI 作家によるプロンプト Writer · 4 つのローカル超解像モデル**
+**12 のモデルシリーズ · 16 のプロバイダー · 複数の AI 作家によるプロンプト Writer · 4 つのローカル超解像モデル**
 
 ![Lutri — Every model. Its full potential.](public/readme/banner.png)
 ![Lutri の画像生成画面](public/readme/readme-screen-shot.png)
@@ -34,13 +34,13 @@ Lutri は、クリエイターのためのデスクトップ AI 画像生成ワ�
 | **Recraft** | Recraft v4.1、Recraft v4.1 pro、Recraft v4.1 utility、Recraft v4.1 utility pro、Recraft V4.1 Flash V2、Recraft v4 styles、Recraft v4 styles pro<br>**SVG:** Recraft V4 Vector、Recraft V4 Pro Vector、Recraft V4.1 Vector、Recraft V4.1 Pro Vector、Recraft V4 Styles Vector、Recraft V4 Styles Pro Vector |
 | **Ideogram** | Ideogram 4.6（公式 API）、Ideogram 4.5、Ideogram 4.0 |
 | **MiniMax** | MiniMax H3-Image、MiniMax H3-Image HighSpeed |
-| **Kling** | Kling Image 4.0（Runware、fal、Comfy Router）、ネイティブ 8K と順序付き画像セットに対応 |
+| **Kling** | Kling Image 4.0（Runware、fal、Comfy Router、Kling AI 公式）、ネイティブ 8K と順序付き画像セットに対応 |
 
 ### プロバイダー
 
 以下のプロバイダーとルーティングサービスに対応しています。普段の使い方、必要なモデル、利用中のアカウントに合わせて選べます。
 
-**Black Forest Labs · OpenAI · Google · xAI · Meta · Recraft · Ideogram · QwenCloud · Volcengine · BytePlus · fal · OpenRouter · Runware · Comfy Router**
+**Black Forest Labs · OpenAI · Google · xAI · Meta · Recraft · Ideogram · QwenCloud · Volcengine · BytePlus · fal · OpenRouter · Runware · Comfy Router · MiniMax · Kling AI**
 
 ## プロンプト Writer ✒️
 
