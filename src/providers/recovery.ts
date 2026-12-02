@@ -4,15 +4,23 @@ import type { ModelCombination } from "../models/types";
 import { HttpError, object, string } from "./transport";
 import { imageResults, responseMetadata, type RemoteImage } from "./results";
 import { runwareResponse } from "./runware";
+import { comfyKlingRequest, klingTaskResult } from "./kling";
 import type { StatusQuery } from "./polling";
 
-export function recoveryFrom(combination: ModelCombination, response: Json, taskId: string): Recovery | undefined {
+export function recoveryFrom(
+  combination: ModelCombination,
+  response: Json,
+  taskId: string,
+  submitUrl: string,
+): Recovery | undefined {
   const data = object(response);
   if (combination.protocol === "bfl" && typeof data.id === "string")
     return { remoteId: data.id, statusUrl: string(data.polling_url) };
   if (combination.protocol === "fal" && typeof data.request_id === "string")
     return { remoteId: data.request_id, statusUrl: string(data.status_url), resultUrl: string(data.response_url) };
   if (combination.protocol === "runware") return { remoteId: taskId };
+  if (combination.protocol === "kling" && combination.provider === "comfy" && typeof data.request_id === "string")
+    return { remoteId: data.request_id, statusUrl: `${submitUrl}/${encodeURIComponent(data.request_id)}` };
   if (combination.protocol === "interactions" && typeof data.id === "string")
     return {
       remoteId: data.id,
@@ -32,7 +40,9 @@ export async function queryGenerationResult(
     combination.protocol === "runware"
       ? request("runware", "https://api.runware.ai/v1", [{ taskType: "getResponse", taskUUID: recovery.remoteId }])
       : recovery.statusUrl
-        ? request(combination.provider, recovery.statusUrl, null)
+        ? combination.protocol === "kling" && combination.provider === "comfy"
+          ? comfyKlingRequest(recovery.statusUrl, null)
+          : request(combination.provider, recovery.statusUrl, null)
         : undefined;
   if (!query) throw new Error("Original task has no query URL");
   if (combination.protocol !== "runware") {
@@ -71,6 +81,7 @@ export async function queryGenerationResult(
     response = await sendQuery(query);
   }
   if (combination.protocol === "runware") return runwareResponse(response, recovery.remoteId, "poll");
+  if (combination.protocol === "kling") return klingTaskResult(response);
   if (data.errors) throw new Error(JSON.stringify(data.errors));
   if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
     throw new Error(JSON.stringify(response));

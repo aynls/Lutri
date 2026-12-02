@@ -569,7 +569,7 @@ async function runTask(id: string, action: TaskExecution) {
         task.status = "submission-failed";
         throw error;
       }
-      task.recovery = recoveryFrom(combination, response, submissionId);
+      task.recovery = recoveryFrom(combination, response, submissionId, compiled.url);
       task.providerTaskId = task.recovery?.remoteId ?? providerId(response);
       task.awaitingResults = !!task.recovery;
       if (task.recovery) task.polling = newPollingWindow();

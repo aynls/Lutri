@@ -17,7 +17,7 @@ export type ProviderId =
   | "meta"
   | "recraft"
   | "ideogram";
-export type Protocol = "bfl" | "fal" | "runware" | "images" | "qwen" | "gemini" | "interactions" | "ideogram";
+export type Protocol = "bfl" | "fal" | "runware" | "images" | "qwen" | "gemini" | "interactions" | "ideogram" | "kling";
 export type Localized = { en: string; zh: string; ja: string };
 
 export interface FieldDefinition {

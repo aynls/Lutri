@@ -26,7 +26,7 @@ Ideogram 4.5 × Ideogram / Comfy 继续使用独立的 `edit_mode: generate | pr
 | Seedream 5.0 | [各供应商](Seedream/seedream-5/) |
 | Seedream 5.5 | [Runware](Seedream/seedream-5.5/Runware.md)、[Comfy Router](Seedream/seedream-5.5/Comfy.md)、[fal](Seedream/seedream-5.5/fal.md)、[火山方舟](Seedream/seedream-5.5/Ark.md)、[BytePlus](Seedream/seedream-5.5/BytePlus.md)、[OpenRouter](Seedream/seedream-5.5/OpenRouter.md) |
 | MiniMax H3-Image / HighSpeed | [Runware、fal、OpenRouter、Comfy Router、MiniMax](MiniMax/H3-Image.md) |
-| Kling Image 4.0 | [Runware](Kling/Kling-Image-4.0-Runware.md)、[fal](Kling/Kling-Image-4.0-fal.md) |
+| Kling Image 4.0 | [Runware](Kling/Kling-Image-4.0-Runware.md)、[fal](Kling/Kling-Image-4.0-fal.md)、[Comfy Router](Kling/Kling-Image-4.0-Comfy.md) |
 | Grok Imagine Image 2.0 | [API 资料](Grok/Grok-Imagine-Image-2.0-API.md) |
 | MAI Image | [API 资料](MAI/MAI-Image.md) |
 | Muse Image | [API 资料](Muse/Muse-Image.md) |
