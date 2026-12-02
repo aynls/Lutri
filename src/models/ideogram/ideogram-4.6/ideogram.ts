@@ -6,7 +6,14 @@ import { label, localize } from "../../../i18n";
 import { creationMode } from "../../creation";
 import { count, seed, select, text, toggle } from "../../fields";
 import { request, validateFields, values } from "../../shared";
-import type { CompileContext, FieldDefinition, ModelCombination, ModelIssue } from "../../types";
+import type {
+  CompileContext,
+  FieldDefinition,
+  MaskBounds,
+  MaskCoverage,
+  ModelCombination,
+  ModelIssue,
+} from "../../types";
 
 type ImageDimensions = NonNullable<CompileContext["imageDimensions"]>[number];
 const isEditing = (draft: GenerationDraft) => creationMode(draft) === "edit";
@@ -111,16 +118,51 @@ function normalizeWindow(window: string) {
     .join(",");
 }
 
+function explicitWindow(window: string): MaskBounds | undefined {
+  if (!/^\d+,\d+,\d+,\d+$/.test(window)) return;
+  const [top, left, bottom, right] = window.split(",").map(Number);
+  if ([top, left, bottom, right].every(Number.isSafeInteger)) return [top, left, bottom, right];
+}
+
 function validWindow(window: string, draft: GenerationDraft, source: ImageDimensions) {
   if (window === "auto" || window === "none") return true;
-  if (!/^\d+,\d+,\d+,\d+$/.test(window)) return false;
-  const [top, left, bottom, right] = window.split(",").map(Number);
-  if (![top, left, bottom, right].every(Number.isSafeInteger)) return false;
+  const bounds = explicitWindow(window);
+  if (!bounds) return false;
+  const [top, left, bottom, right] = bounds;
   const width = right - left;
   const height = bottom - top;
   if (!validArea(width, height, draft)) return false;
   if (draft.parameters.quality === "very_low" && Math.max(width, height) > 4608) return false;
   return !source || (right <= source.width && bottom <= source.height);
+}
+
+function validateMask(draft: GenerationDraft, { editedBounds, hasUnedited }: MaskCoverage) {
+  if (!editedBounds || !hasUnedited)
+    throw new Error(
+      localize(
+        label(
+          "Mask must include edited and preserved areas",
+          "蒙版须同时包含编辑区和保留区",
+          "マスクには編集領域と保持領域が必要です",
+        ),
+      ),
+    );
+  const window = draft.parameters.context_window;
+  if (!isPrecise(draft) || typeof window !== "string") return;
+  const bounds = explicitWindow(normalizeWindow(window));
+  if (!bounds) return;
+  const [top, left, bottom, right] = bounds;
+  const [maskTop, maskLeft, maskBottom, maskRight] = editedBounds;
+  if (maskTop < top || maskLeft < left || maskBottom > bottom || maskRight > right)
+    throw new Error(
+      localize(
+        label(
+          "Mask edits must stay inside the context window",
+          "蒙版编辑区须在上下文区域内",
+          "マスクの編集領域をコンテキスト領域内に収めてください",
+        ),
+      ),
+    );
 }
 
 function validate(draft: GenerationDraft, source?: ImageDimensions): ModelIssue[] {
@@ -159,6 +201,7 @@ export const ideogram46Official: ModelCombination = {
   promptLimit: { min: 1, max: 10000 },
   inputPolicy: (draft) => ({
     mediaTypes: imageTypes,
+    validateMask: (coverage) => validateMask(draft, coverage),
     ...(isPrecise(draft)
       ? { maxBytes: 50_000_000, maskBytes: 50_000_000 }
       : { maxBytes: 25_000_000, maskBytes: 25_000_000, maxRatio: 6 }),

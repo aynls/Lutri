@@ -48,6 +48,13 @@ export interface ParameterGroup {
   collapsed?: boolean;
 }
 
+export type MaskBounds = readonly [top: number, left: number, bottom: number, right: number];
+
+export interface MaskCoverage {
+  editedBounds?: MaskBounds;
+  hasUnedited: boolean;
+}
+
 /** Constraints copied from the combination's documented input schema, never output-size fields. */
 export interface InputPolicy {
   minEdge?: number;
@@ -59,6 +66,7 @@ export interface InputPolicy {
   maxEncodedBytes?: number;
   totalBytes?: number;
   maskBytes?: number;
+  validateMask?: (coverage: MaskCoverage) => void;
   mediaTypes?: readonly string[];
   opaque?: boolean;
 }

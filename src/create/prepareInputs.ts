@@ -20,7 +20,7 @@ async function bitmap(data: string) {
   return createImageBitmap(blob, { imageOrientation: "from-image" });
 }
 
-function encode(image: ImageBitmap, width: number, height: number, smooth = true, mime = "image/png") {
+function renderBitmap(image: ImageBitmap, width: number, height: number, smooth = true) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -29,7 +29,7 @@ function encode(image: ImageBitmap, width: number, height: number, smooth = true
   context.imageSmoothingEnabled = smooth;
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, width, height);
-  return canvas.toDataURL(mime, 0.95);
+  return canvas;
 }
 
 const bytes = (data: string) => {
@@ -103,7 +103,7 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
       const canKeepJpeg =
         hasOrientation && mime === "image/jpeg" && (!policy.mediaTypes || policy.mediaTypes.includes(mime));
       const encoded = needsEncoding
-        ? encode(image, width, height, true, policy.opaque || canKeepJpeg ? "image/jpeg" : "image/png")
+        ? renderBitmap(image, width, height).toDataURL(policy.opaque || canKeepJpeg ? "image/jpeg" : "image/png", 0.95)
         : original;
       if (policy.maxEncodedBytes && encoded.slice(encoded.indexOf(",") + 1).length > policy.maxEncodedBytes)
         throw new Error(c("inputLimit"));
@@ -123,7 +123,7 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
       if (image.width !== sourceDimensions?.width || image.height !== sourceDimensions.height)
         throw new Error(c("invalidDimensions"));
       const { width, height } = dimensions[0];
-      mask = await prepareMask(encode(image, width, height, false), combination.mask);
+      mask = prepareMask(renderBitmap(image, width, height, false), combination.mask, policy.validateMask);
       if (policy.maskBytes && bytes(mask) > policy.maskBytes)
         throw new Error(`${c("inputLimit")}: ${c("prepare")} mask`);
     } finally {
