@@ -10,6 +10,7 @@ const familyIcons: Record<string, { file: string; monochrome?: boolean }> = {
   MAI: { file: "microsoft-color.svg" },
   Muse: { file: "meta-color.svg" },
   MiniMax: { file: "minimax-color.svg" },
+  Kling: { file: "kling-color.svg" },
 };
 
 export function ModelIcon({ family, size = 22 }: { family: string; size?: number }) {

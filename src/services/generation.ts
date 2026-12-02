@@ -145,6 +145,8 @@ export async function receive(
   metadata?: Parameters,
   failures?: string[],
 ): Promise<void> {
+  const combination = combinationById(currentTask.draft.combinationId);
+  if (!complete && combination.deferPartialResults?.(currentTask.draft.parameters)) return;
   const task = structuredClone(currentTask);
   if (complete && task.draft.parameters.layer_decomposition === true && !images.length && !failures?.length)
     throw new Error(c("invalidLayerResult"));
@@ -200,8 +202,7 @@ export async function receive(
   });
   task.status = "downloading";
   const publishedThrough =
-    (task.feedPublishedThrough ?? combinationById(task.draft.combinationId).outputCount(task.draft.parameters) - 1) -
-    removedCount;
+    (task.feedPublishedThrough ?? combination.outputCount(task.draft.parameters) - 1) - removedCount;
   task.feedPublishedThrough = Math.max(publishedThrough, task.results.length - 1);
   if (metadata) {
     const known = new Map<string, string>();

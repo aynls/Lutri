@@ -104,6 +104,7 @@ export interface ModelCombination {
   protocol: Protocol;
   batch?: { protocol: "google" | "openai"; unsupportedFields?: string[] };
   maxReferences: number;
+  referenceLimit?: (draft: GenerationDraft) => number;
   layerDecomposition?: { maxLayers: number };
   mask?: "alpha" | "white" | "black";
   regions?: "prompt" | "runware" | "fal" | "seedream";
@@ -121,5 +122,7 @@ export interface ModelCombination {
   validate: (draft: GenerationDraft) => ModelIssue[];
   compile: (context: CompileContext) => CompiledRequest;
   initialRecovery?: (taskId: string) => Recovery;
+  /** Use the final response's order for results planned together by the model. */
+  deferPartialResults?: (parameters: Parameters) => boolean;
   outputCount: (parameters: Parameters) => number;
 }

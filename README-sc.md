@@ -12,7 +12,7 @@
 
 Lutri 是一款面向创作者的桌面 AI 图像生成工作台。汇集丰富的生图模型与供应商，为每个模型与 API 量身适配；通过提示词 Writer 探索同一个想法的不同表达，再用内置本地超分模型提升画面细节。
 
-**11 个模型系列 · 15 个 Provider · 多作家提示词 Writer · 4 款本地超分模型**
+**12 个模型系列 · 15 个 Provider · 多作家提示词 Writer · 4 款本地超分模型**
 
 ![Lutri — Every model. Its full potential.](public/readme/banner.png)
 ![Lutri 创作界面](public/readme/readme-screen-shot.png)
@@ -34,6 +34,7 @@ Lutri 是一款面向创作者的桌面 AI 图像生成工作台。汇集丰富�
 | **Recraft** | Recraft v4.1、Recraft v4.1 pro、Recraft v4.1 utility、Recraft v4.1 utility pro、Recraft V4.1 Flash V2、Recraft v4 styles、Recraft v4 styles pro<br>**SVG:** Recraft V4 Vector、Recraft V4 Pro Vector、Recraft V4.1 Vector、Recraft V4.1 Pro Vector、Recraft V4 Styles Vector、Recraft V4 Styles Pro Vector |
 | **Ideogram** | Ideogram 4.5、Ideogram 4.0 |
 | **MiniMax** | MiniMax H3-Image、MiniMax H3-Image HighSpeed |
+| **可灵** | Kling Image 4.0（Runware），支持原生 8K 和有序组图 |
 
 ### Providers
 

@@ -19,10 +19,14 @@ export function missingPromptReferences(draft: GenerationDraft): string[] {
 }
 
 /** Resolve stable tokens only after unavailable inputs have been removed. */
-export function compilePrompt(draft: GenerationDraft, references: ImageReference[]): string {
+export function compilePrompt(
+  draft: GenerationDraft,
+  references: ImageReference[],
+  imageLabel = (number: number) => `Image ${number}`,
+): string {
   return draft.prompt.replace(referenceToken, (_, id: string) => {
     const index = references.findIndex((reference) => reference.id === id);
-    return index < 0 ? `[missing reference: ${id}]` : `Image ${index + 1}`;
+    return index < 0 ? `[missing reference: ${id}]` : imageLabel(index + 1);
   });
 }
 

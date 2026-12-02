@@ -9,6 +9,7 @@ import { museCombinations } from "./muse";
 import { recraftCombinations } from "./recraft";
 import { ideogramCombinations } from "./ideogram";
 import { minimaxCombinations } from "./minimax";
+import { klingCombinations } from "./kling";
 import { withCreationControl } from "./creation";
 export const combinations = [
   ...fluxCombinations,
@@ -22,6 +23,7 @@ export const combinations = [
   ...recraftCombinations,
   ...ideogramCombinations,
   ...minimaxCombinations,
+  ...klingCombinations,
 ].map(withCreationControl);
 export function combinationById(id: string) {
   const combination = combinations.find((entry) => entry.id === id);

@@ -6,7 +6,7 @@ export const defaultMaxRequestCount = 20;
 export function referenceLimit(combination: ModelCombination, draft: GenerationDraft): number {
   return combination.layerDecomposition && draft.parameters.layer_decomposition === true
     ? 1
-    : combination.maxReferences;
+    : (combination.referenceLimit?.(draft) ?? combination.maxReferences);
 }
 
 export function maxRequestCount(preferences: { generation?: { maxRequestCount?: number } }): number {
