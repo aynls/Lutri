@@ -41,7 +41,7 @@ Content-Type: application/json
 
 创建后保存返回的 `name`，查询 `/v1beta/{name}`。REST 响应的 `metadata.state`、`metadata.batchStats` 和 `metadata.output.responsesFile` 分别提供状态、请求计数和结果文件；不将 SDK 的转换后字段当作原始响应。结果文件通过 `/download/v1beta/files/{id}:download?alt=media` 下载，并按 `key` 匹配原请求。取消使用 `/v1beta/{name}:cancel`。
 
-创建不是幂等操作。未知提交先通过批次列表的 `operations` 和 `metadata.displayName` 核对本地分组，找不到时保持未知，不自动再次创建。结果文件逐行读取并复用图片保存流程，任务完成前保证结果落盘。未发起付费 Batch 请求验证。
+批次状态与结果按需获取。桌面「刷新状态」或 MCP `resume_task` 查询一次原批次，终态结果在同一次操作中取回。提交失败可手动重新提交，若应用在发出请求后退出，可刷新并通过批次列表的 `operations` 与 `metadata.displayName` 查找原批次。结果文件逐行读取并复用图片保存流程。未发起付费 Batch 请求验证。
 
 ## OpenRouter Image API
 

@@ -105,6 +105,11 @@ export interface Recovery {
   metadata?: Parameters;
 }
 
+export interface PollingWindow {
+  deadlineAt: number;
+  retryAfterAt?: number;
+}
+
 /** Transient download inputs, removed after layers are exported and the composite is saved. */
 export interface LayerSource {
   url: string;
@@ -143,6 +148,7 @@ export interface GenerationTask {
   draft: GenerationDraft;
   status: TaskStatus;
   recovery?: Recovery;
+  polling?: PollingWindow;
   awaitingResults?: boolean;
   feedPublishedThrough?: number;
   results: GenerationResult[];
@@ -200,6 +206,7 @@ export interface CloudBatchGroup {
   endpoint: string;
   taskIds: string[];
   status: CloudBatchStatus;
+  submissionId?: string;
   remoteId?: string;
   inputFileId?: string;
   outputFileIds?: string[];

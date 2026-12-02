@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { GenerationBatch, GenerationDraft, GenerationTask, GalleryEntry } from "../../domain/types";
 import { cancelCloudBatch, isCloudBusy } from "../../batch/service";
 import { cancelBatch, execute, isTaskScheduled } from "../generation";
+import { POLL_INTERVAL_MS } from "../../providers/polling";
 import { getState } from "../store";
 import { assetExists, native } from "../native";
 import { identifier, McpError, pagination, success, tool } from "./contracts";
@@ -193,14 +194,17 @@ export const taskTools = [
               outputs: { autoSave: !!task.draft.outputDirectory, destination: task.draft.outputDirectory },
             }
           : {}),
-        pollAfterMs: ["queued", "submitting", "generating", "downloading"].includes(task.status) ? 2000 : null,
+        pollAfterMs:
+          !task.cloudGroupId && ["queued", "submitting", "generating", "downloading"].includes(task.status)
+            ? POLL_INTERVAL_MS
+            : null,
       });
     },
     { readOnly: true },
   ),
   tool(
     "get_batch",
-    "Read task and cloud group counts by status. Use list_tasks with batchId to find tasks and their results.",
+    "Read locally recorded task and cloud group counts. Use resume_task to refresh a cloud batch and list_tasks with batchId to find its results.",
     z.strictObject({
       batchId: identifier,
       includeGroups: z.boolean().optional().describe("Include individual cloud group states and errors."),
@@ -210,7 +214,7 @@ export const taskTools = [
   ),
   tool(
     "resume_task",
-    "Resume retrieval/download of an existing task without generating again. Returns whether retrieval was scheduled; follow with get_task. For a cloud task this resumes its cloud batch.",
+    "Resume retrieval or download for the existing task. For a cloud task, refresh its batch once and fetch available results. Returns whether retrieval was scheduled.",
     z.strictObject({ taskId: identifier }),
     async ({ taskId }) => {
       const task = requireTask(taskId);

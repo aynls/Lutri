@@ -128,6 +128,7 @@ pub struct HttpRequest {
     pub provider: String,
     pub auth_header: String,
     pub auth_prefix: String,
+    pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub body: Option<Value>,
@@ -165,6 +166,9 @@ fn prepare(app: &tauri::AppHandle, request: HttpRequest) -> Result<reqwest::Requ
     let mut builder = client
         .request(method, request.url)
         .header(request.auth_header, format!("{}{}", request.auth_prefix, secret));
+    if let Some(timeout_ms) = request.timeout_ms {
+        builder = builder.timeout(std::time::Duration::from_millis(timeout_ms));
+    }
     for (name, value) in request.headers {
         builder = builder.header(name, value);
     }

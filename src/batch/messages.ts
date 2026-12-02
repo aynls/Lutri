@@ -61,8 +61,9 @@ const messages = {
   cancelled: ["Cancelled", "已取消", "キャンセル済み"],
   expired: ["Expired", "已过期", "期限切れ"],
   processed: ["Processed requests", "已处理请求", "処理済みリクエスト"],
+  refreshStatus: ["Refresh status", "刷新状态", "状態を更新"],
   resume: ["Continue retrieval", "继续获取", "取得を再開"],
-  retrySubmission: ["Retry failed submissions", "重试未提交部分", "未送信分を再送信"],
+  retrySubmission: ["Retry failed submissions", "重试提交失败项", "送信に失敗した項目を再試行"],
   requeue: ["Add to draft", "重新加入清单", "下書きに追加"],
   failedOnly: ["Add failed requests", "加入失败项", "失敗分を追加"],
   cancelConfirm: [

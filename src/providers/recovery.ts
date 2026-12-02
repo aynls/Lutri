@@ -1,9 +1,10 @@
 import type { Json, Recovery, Parameters } from "../domain/types";
 import { request } from "../models/shared";
 import type { ModelCombination } from "../models/types";
-import { HttpError, NetworkError, object, send, string } from "./transport";
+import { HttpError, object, string } from "./transport";
 import { imageResults, responseMetadata, type RemoteImage } from "./results";
 import { runwareResponse } from "./runware";
+import type { StatusQuery } from "./polling";
 
 export function recoveryFrom(combination: ModelCombination, response: Json, taskId: string): Recovery | undefined {
   const data = object(response);
@@ -22,22 +23,11 @@ export function recoveryFrom(combination: ModelCombination, response: Json, task
   return undefined;
 }
 
-export async function poll(
+export async function queryGenerationResult(
   combination: ModelCombination,
   recovery: Recovery,
+  sendQuery: StatusQuery,
 ): Promise<{ done: boolean; images: RemoteImage[]; failures?: string[]; metadata?: Parameters }> {
-  const transient = (error: unknown) => {
-    if (error instanceof NetworkError) return true;
-    if (!(error instanceof HttpError)) return false;
-    if (
-      combination.protocol === "bfl" &&
-      ["Error", "Failed", "Request Moderated", "Content Moderated", "Task not found"].includes(
-        error.providerStatus ?? "",
-      )
-    )
-      return false;
-    return error.status === 429 || error.status >= 500;
-  };
   const query =
     combination.protocol === "runware"
       ? request("runware", "https://api.runware.ai/v1", [{ taskType: "getResponse", taskUUID: recovery.remoteId }])
@@ -52,10 +42,17 @@ export async function poll(
   }
   let response: Json;
   try {
-    response = await send(query);
+    response = await sendQuery(query);
   } catch (error) {
-    if (!transient(error)) throw error;
-    return { done: false, images: [] };
+    if (
+      combination.protocol === "bfl" &&
+      error instanceof HttpError &&
+      ["Error", "Failed", "Request Moderated", "Content Moderated", "Task not found"].includes(
+        error.providerStatus ?? "",
+      )
+    )
+      throw new Error(error.message);
+    throw error;
   }
   const data = object(response);
   const status = string(data.status);
@@ -65,17 +62,13 @@ export async function poll(
   }
   if (combination.protocol === "fal") {
     if (status === "IN_QUEUE" || status === "IN_PROGRESS") return { done: false, images: [] };
-    if (status !== "COMPLETED" || data.error || data.error_type || !recovery.resultUrl)
+    const resultUrl = string(data.response_url) ?? recovery.resultUrl;
+    if (status !== "COMPLETED" || data.error || data.error_type || !resultUrl)
       throw new Error(JSON.stringify(response));
-    const query = request("fal", recovery.resultUrl, null);
+    const query = request("fal", resultUrl, null);
     query.method = "GET";
     delete query.body;
-    try {
-      response = await send(query);
-    } catch (error) {
-      if (!transient(error)) throw error;
-      return { done: false, images: [] };
-    }
+    response = await sendQuery(query);
   }
   if (combination.protocol === "runware") return runwareResponse(response, recovery.remoteId, "poll");
   if (data.errors) throw new Error(JSON.stringify(data.errors));

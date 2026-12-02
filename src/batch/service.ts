@@ -24,7 +24,8 @@ import {
 import { receive, downloadResults } from "../services/generation";
 import { resolveOutputs, type OutputOptions } from "../services/outputs";
 import { imageResults, responseMetadata } from "../providers/results";
-import { HttpError, array, object, send, string } from "../providers/transport";
+import { array, object, send, string } from "../providers/transport";
+import { queryStatus } from "../providers/polling";
 import { sanitizeDiagnostic } from "../providers/diagnostics";
 import { compileBatchRequest, validateBatchDraft } from "./capabilities";
 import { b, type BatchMessage } from "./messages";
@@ -37,10 +38,20 @@ export class BatchValidationError extends Error {
 
 const busy = new Map<string, Promise<void>>();
 let submitting = false;
-let timer: ReturnType<typeof setTimeout> | undefined;
 export const isCloudBusy = (id: string) => busy.has(id);
 const remoteActive = new Set<CloudBatchStatus>(["queued", "running", "cancelling"]);
 const terminal = new Set<CloudBatchStatus>(["completed", "failed", "cancelled", "expired"]);
+const canRefreshGroup = (group: CloudBatchGroup) =>
+  group.status === "submission-unknown" ||
+  (!!group.remoteId && (remoteActive.has(group.status) || ["retrieving", "retrieval-failed"].includes(group.status)));
+const needsBatchResults = (task: GenerationTask) =>
+  ["queued", "generating", "downloading", "download-failed", "retrieval-failed"].includes(task.status);
+export const canRefreshCloudBatch = (batch: GenerationBatch, tasks: GenerationTask[]) =>
+  !!batch.cloud?.groups.some(
+    (group) =>
+      canRefreshGroup(group) ||
+      (terminal.has(group.status) && tasks.some((task) => task.cloudGroupId === group.id && needsBatchResults(task))),
+  );
 const remoteTerminal = new Set([
   "completed",
   "failed",
@@ -266,7 +277,7 @@ export async function submitCloudBatch(options?: {
     persisted = true;
     updateState({ batches: [batch, ...getState().batches], tasks: [...tasks, ...getState().tasks] });
     void refreshGallery().catch(() => {});
-    void runBatch(batch.id, true).catch(() => {});
+    void runBatch(batch.id, "submit").catch(() => {});
     return batch;
   } finally {
     submitting = false;
@@ -297,37 +308,37 @@ async function submitGroup(batchId: string, source: CloudBatchGroup) {
     }
   } catch (error) {
     await patchGroup(batchId, group.id, { status: "submission-failed", error: sanitizeDiagnostic(error) });
-    await groupTasks(group, "failed", sanitizeDiagnostic(error));
+    await groupTasks(group, "submission-failed", sanitizeDiagnostic(error));
     return;
   }
-  // Durable intent precedes the billable call. A crash here must reconcile, never resubmit.
-  await patchGroup(batchId, group.id, { status: "submitting", error: undefined });
+  // Persist the attempt identity so an interrupted submission can be reconciled.
+  const submissionId = source.status === "submission-failed" ? crypto.randomUUID() : group.id;
+  await patchGroup(batchId, group.id, { submissionId, status: "submitting", error: undefined });
   await groupTasks(group, "submitting");
+  let response: Json;
   try {
-    const response = await send(
+    response = await send(
       group.provider === "openai"
         ? api(group, "batches", {
             input_file_id: group.inputFileId!,
             endpoint: group.endpoint,
             completion_window: "24h",
-            metadata: { lutri_group: group.id },
+            metadata: { lutri_group: submissionId },
           })
         : api(group, group.endpoint, {
-            batch: { displayName: `lutri-${group.id}`, inputConfig: { fileName: group.inputFileId! } },
+            batch: { displayName: `lutri-${submissionId}`, inputConfig: { fileName: group.inputFileId! } },
           }),
     );
-    const remoteId = string(object(response)[group.provider === "openai" ? "id" : "name"]);
-    if (!remoteId) throw new Error(b("unknown"));
-    await patchGroup(batchId, group.id, { remoteId, status: "queued" });
-    await groupTasks({ ...group, remoteId }, "generating");
   } catch (error) {
-    const rejected = error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408;
-    await patchGroup(batchId, group.id, {
-      status: rejected ? "submission-failed" : "submission-unknown",
-      error: sanitizeDiagnostic(error),
-    });
-    await groupTasks(group, rejected ? "failed" : "submission-unknown", sanitizeDiagnostic(error));
+    const message = sanitizeDiagnostic(error);
+    await patchGroup(batchId, group.id, { status: "submission-failed", error: message });
+    await groupTasks(group, "submission-failed", message);
+    return;
   }
+  const remoteId = string(object(response)[group.provider === "openai" ? "id" : "name"]);
+  if (!remoteId) throw new Error(b("unknown"));
+  await patchGroup(batchId, group.id, { remoteId, status: "queued" });
+  await groupTasks({ ...group, remoteId }, "generating");
 }
 
 async function reconcile(batchId: string, group: CloudBatchGroup) {
@@ -336,20 +347,21 @@ async function reconcile(batchId: string, group: CloudBatchGroup) {
     await groupTasks(group, "generating");
     return;
   }
+  const submissionId = group.submissionId ?? group.id;
   let cursor = "";
   for (let page = 0; page < 100; page++) {
     const suffix =
       group.provider === "openai"
         ? `?limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ""}`
         : `?pageSize=100${cursor ? `&pageToken=${encodeURIComponent(cursor)}` : ""}`;
-    const response = object(await send(api(group, `batches${suffix}`)));
+    const response = object(await queryStatus(api(group, `batches${suffix}`)));
     const entries = array(group.provider === "openai" ? response.data : response.operations);
     const matches = entries
       .map(object)
       .filter((entry) =>
         group.provider === "openai"
-          ? object(entry.metadata).lutri_group === group.id && entry.input_file_id === group.inputFileId
-          : object(entry.metadata).displayName === `lutri-${group.id}`,
+          ? object(entry.metadata).lutri_group === submissionId && entry.input_file_id === group.inputFileId
+          : object(entry.metadata).displayName === `lutri-${submissionId}`,
       );
     if (matches.length === 1) {
       const remoteId = string(matches[0][group.provider === "openai" ? "id" : "name"]);
@@ -483,7 +495,7 @@ async function checkGroup(batchId: string, group: CloudBatchGroup) {
   if (!group.remoteId) return;
   const snapshot = remoteSnapshot(
     group,
-    await send(
+    await queryStatus(
       api(group, group.provider === "openai" ? `batches/${encodeURIComponent(group.remoteId)}` : group.remoteId),
     ),
   );
@@ -496,17 +508,21 @@ async function checkGroup(batchId: string, group: CloudBatchGroup) {
   else await groupTasks(current, "generating");
 }
 
-function schedule() {
-  if (timer) clearTimeout(timer);
-  if (!getState().batches.some((batch) => batch.cloud?.groups.some((group) => remoteActive.has(group.status)))) return;
-  timer = setTimeout(() => {
-    timer = undefined;
-    for (const batch of getState().batches)
-      if (batch.cloud?.groups.some((group) => remoteActive.has(group.status))) void runBatch(batch.id).catch(() => {});
-  }, 30_000);
+async function refreshGroup(batchId: string, group: CloudBatchGroup) {
+  if (group.status === "submission-unknown") {
+    await reconcile(batchId, group);
+    group = groupById(batchId, group.id)!;
+  }
+  if (canRefreshGroup(group)) {
+    await checkGroup(batchId, group);
+  } else if (terminal.has(group.status)) {
+    const pending = getState().tasks.filter((task) => task.cloudGroupId === group.id && needsBatchResults(task));
+    if (pending.some((task) => !task.results.length)) await checkGroup(batchId, group);
+    else for (const task of pending) await downloadResults(structuredClone(task));
+  }
 }
 
-function runBatch(batchId: string, submit = false, retry = false): Promise<void> {
+function runBatch(batchId: string, action: "submit" | "refresh" | "retry-submission"): Promise<void> {
   const existing = busy.get(batchId);
   if (existing) return existing;
   const operation = (async () => {
@@ -515,70 +531,52 @@ function runBatch(batchId: string, submit = false, retry = false): Promise<void>
         .batches.find((batch) => batch.id === batchId)
         ?.cloud?.groups.map((group) => group.id) ?? [];
     for (const id of ids) {
-      let group = groupById(batchId, id)!;
+      const group = groupById(batchId, id)!;
       try {
-        if (
-          (submit && ["prepared", "uploading"].includes(group.status)) ||
-          (retry && group.status === "submission-failed")
+        if (action === "refresh") await refreshGroup(batchId, group);
+        else if (
+          action === "submit" ? ["prepared", "uploading"].includes(group.status) : group.status === "submission-failed"
         )
           await submitGroup(batchId, group);
-        group = groupById(batchId, id)!;
-        if (group.status === "submission-unknown") await reconcile(batchId, group);
-        group = groupById(batchId, id)!;
-        if (remoteActive.has(group.status) || ["retrieving", "retrieval-failed"].includes(group.status))
-          await checkGroup(batchId, group);
-        else if (terminal.has(group.status)) {
-          const pending = getState().tasks.filter(
-            (task) =>
-              task.cloudGroupId === id &&
-              ["queued", "generating", "downloading", "download-failed", "retrieval-failed"].includes(task.status),
-          );
-          if (pending.some((task) => !task.results.length)) await checkGroup(batchId, group);
-          else for (const task of pending) await downloadResults(structuredClone(task));
-        }
       } catch (error) {
         const latest = groupById(batchId, id)!;
+        const message = sanitizeDiagnostic(error);
+        if (action === "refresh" && remoteActive.has(latest.status)) {
+          await patchGroup(batchId, id, { error: message });
+          continue;
+        }
         const status = ["submitting", "submission-unknown"].includes(latest.status)
           ? "submission-unknown"
           : !latest.remoteId && ["prepared", "uploading", "submission-failed"].includes(latest.status)
             ? "submission-failed"
             : "retrieval-failed";
-        await patchGroup(batchId, id, {
-          status,
-          error: sanitizeDiagnostic(error),
-        });
+        await patchGroup(batchId, id, { status, error: message });
         if (status === "retrieval-failed" && remoteTerminal.has(latest.remoteState ?? "")) {
           const taskIds = new Set(latest.taskIds);
           await mutateTasks((tasks) => ({
             tasks: tasks.map((task) =>
               taskIds.has(task.id) &&
               ["queued", "submitting", "submission-unknown", "generating", "downloading"].includes(task.status)
-                ? { ...task, status: "retrieval-failed", error: sanitizeDiagnostic(error), updatedAt: Date.now() }
+                ? { ...task, status: "retrieval-failed", error: message, updatedAt: Date.now() }
                 : task,
             ),
             result: undefined,
           }));
         }
-        if (status !== "retrieval-failed")
-          await groupTasks(
-            latest,
-            status === "submission-failed" ? "failed" : "submission-unknown",
-            sanitizeDiagnostic(error),
-          );
+        if (status !== "retrieval-failed") await groupTasks(latest, status, message);
       }
     }
   })().finally(() => {
     busy.delete(batchId);
     updateState({ batches: [...getState().batches] });
-    schedule();
   });
   busy.set(batchId, operation);
   updateState({ batches: [...getState().batches] });
   return operation;
 }
 
-export const resumeCloudBatch = (id: string) => runBatch(id);
-export const retryCloudSubmission = (id: string) => runBatch(id, true, true);
+export const resumeCloudBatch = (id: string) => runBatch(id, "refresh");
+export const retryCloudSubmission = (id: string) => runBatch(id, "retry-submission");
 
 export async function cancelCloudBatch(id: string) {
   if (busy.has(id)) return;
@@ -603,7 +601,6 @@ export async function cancelCloudBatch(id: string) {
   })().finally(() => {
     busy.delete(id);
     updateState({ batches: [...getState().batches] });
-    schedule();
   });
   busy.set(id, operation);
   updateState({ batches: [...getState().batches] });
@@ -619,17 +616,9 @@ export async function resumeCloudJobs() {
         await groupTasks(group, "submission-unknown");
       }
     }
-    if (
-      batch.cloud.groups.some((group) => !terminal.has(group.status)) ||
-      getState().tasks.some(
-        (task) =>
-          task.batchId === batch.id &&
-          ["downloading", "download-failed", "retrieval-failed", "generating"].includes(task.status),
-      )
-    )
-      void runBatch(batch.id, true).catch(() => {});
+    if (batch.cloud.groups.some((group) => ["prepared", "uploading"].includes(group.status)))
+      void runBatch(batch.id, "submit").catch(() => {});
   }
-  schedule();
 }
 
 export function failedDrafts(batch: GenerationBatch, tasks: GenerationTask[]): BatchDraftItem[] {

@@ -12,9 +12,11 @@ import { compilePrompt } from "../domain/references";
 import { validateDraft } from "../models/validateDraft";
 import { combinationById } from "../models";
 import { maxRequestCount, values } from "../models/shared";
-import { HttpError, array, object, send } from "../providers/transport";
+import { HttpError, array, object, retryAfterTime, send } from "../providers/transport";
 import { imageResults, responseMetadata, type RemoteImage } from "../providers/results";
-import { poll, recoveryFrom } from "../providers/recovery";
+import { queryGenerationResult, recoveryFrom } from "../providers/recovery";
+import { newPollingWindow, pollUntilComplete, PollingTimeoutError } from "../providers/polling";
+import type { ModelCombination } from "../models/types";
 import { runwareResponse } from "../providers/runware";
 import { assetData, assetExists, downloadAsset, native } from "./native";
 import { changeFeed, getState, refreshGallery, saveTask, updateState, mutateTasks } from "./store";
@@ -29,12 +31,12 @@ import { validateLayerSources } from "../providers/layers";
 
 const running = new Set<string>();
 const providerBlockedUntil = new Map<string, number>();
+type TaskExecution = "submit" | "restore" | "retrieve";
 const waiting = new Map<
   string,
-  { initial: boolean; resolve: () => void; reject: (reason: unknown) => void; promise: Promise<void> }
+  { action: TaskExecution; resolve: () => void; reject: (reason: unknown) => void; promise: Promise<void> }
 >();
 let wake: ReturnType<typeof setTimeout> | undefined;
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 let submissions: Promise<unknown> = Promise.resolve();
 
 async function validateLayerDirectory(draft: GenerationDraft) {
@@ -134,7 +136,7 @@ async function createBatch(
   );
   updateState({ batches: [batch, ...getState().batches], tasks: [...tasks, ...getState().tasks] });
   void refreshGallery().catch(() => {});
-  for (const task of tasks) void execute(task.id, true).catch(() => {});
+  for (const task of tasks) void execute(task.id, "submit").catch(() => {});
   return batch;
 }
 
@@ -347,11 +349,11 @@ const needsResubmission = (task: GenerationTask) =>
 
 export function retryTask(id: string): Promise<void> {
   const task = getState().tasks.find((entry) => entry.id === id);
-  return execute(id, !!task && !task.cloudGroupId && needsResubmission(task));
+  return execute(id, task && !task.cloudGroupId && needsResubmission(task) ? "submit" : "retrieve");
 }
 
 /** Deduplicate tasks and respect provider cooldowns without limiting concurrency. */
-export function execute(id: string, initial = false): Promise<void> {
+export function execute(id: string, action: TaskExecution = "retrieve"): Promise<void> {
   if (deletingTaskIds.has(id)) return Promise.resolve();
   const existing = waiting.get(id);
   if (existing) return existing.promise;
@@ -361,13 +363,13 @@ export function execute(id: string, initial = false): Promise<void> {
   if (!task || task.status === "cancelled" || task.status === "completed") return Promise.resolve();
   if (task.historyDeletedAt && !getState().feed.some((slot) => slot.taskId === id)) return Promise.resolve();
   // Submitting requires the initial queue or an explicit desktop retry.
-  if (task.status === "queued" && !initial) return Promise.resolve();
+  if (task.status === "queued" && action !== "submit") return Promise.resolve();
   let resolve!: () => void, reject!: (reason: unknown) => void;
   const promise = new Promise<void>((done, fail) => {
     resolve = done;
     reject = fail;
   });
-  waiting.set(id, { initial, resolve, reject, promise });
+  waiting.set(id, { action, resolve, reject, promise });
   pump();
   updateState({ tasks: [...getState().tasks] });
   return promise;
@@ -385,14 +387,16 @@ function pump() {
       entry.resolve();
       continue;
     }
-    const provider = combinationById(task.draft.combinationId).provider;
-    const delay = (providerBlockedUntil.get(provider) ?? 0) - Date.now();
-    if (delay > 0) {
-      nextWake = Math.min(nextWake, delay);
-      continue;
+    if (entry.action === "submit") {
+      const provider = combinationById(task.draft.combinationId).provider;
+      const delay = (providerBlockedUntil.get(provider) ?? 0) - Date.now();
+      if (delay > 0) {
+        nextWake = Math.min(nextWake, delay);
+        continue;
+      }
     }
     running.add(id);
-    void runTask(id, entry.initial)
+    void runTask(id, entry.action)
       .then(entry.resolve, entry.reject)
       .finally(() => {
         waiting.delete(id);
@@ -401,7 +405,7 @@ function pump() {
         updateState({ tasks: [...getState().tasks] });
       });
   }
-  if (Number.isFinite(nextWake)) wake = setTimeout(pump, Math.max(1, nextWake));
+  if (Number.isFinite(nextWake)) wake = setTimeout(pump, Math.min(2_147_483_647, Math.max(1, nextWake)));
 }
 
 export async function cancelBatch(batchId: string): Promise<number> {
@@ -445,7 +449,24 @@ export async function retryResultExport(taskId: string, resultId: string) {
   }));
 }
 
-async function runTask(id: string, initial = false) {
+async function queryTask(
+  task: GenerationTask,
+  combination: ModelCombination,
+  consume: (result: Awaited<ReturnType<typeof queryGenerationResult>>) => Promise<boolean>,
+): Promise<void> {
+  const { recovery, polling } = task;
+  if (!recovery || !polling) throw new Error("Original task cannot be queried; no new request was sent.");
+  await pollUntilComplete(
+    polling,
+    async (query) => consume(await queryGenerationResult(combination, recovery, query)),
+    async (retryAfterAt) => {
+      task.polling = { ...polling, retryAfterAt };
+      await saveTask({ ...task });
+    },
+  );
+}
+
+async function runTask(id: string, action: TaskExecution) {
   const saved = getState().tasks.find((task) => task.id === id);
   if (!saved) return;
   const task = structuredClone(saved),
@@ -456,8 +477,10 @@ async function runTask(id: string, initial = false) {
     if (task.results.some((result) => result.url || result.layerSources || result.assetId) && !task.awaitingResults) {
       await downloadResults(task);
       if (task.status === "download-failed" && task.recovery && task.results.some((result) => !result.assetId)) {
-        const refreshed = await poll(combination, task.recovery);
-        if (refreshed.done) {
+        task.polling = newPollingWindow(task.polling);
+        await saveTask({ ...task });
+        await queryTask(task, combination, async (refreshed) => {
+          if (!refreshed.done) return true;
           for (const result of task.results) {
             const remote = refreshed.images.find(
               (image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId,
@@ -474,11 +497,12 @@ async function runTask(id: string, initial = false) {
             }
           }
           await receive(task, refreshed.images, true, refreshed.metadata, refreshed.failures);
-        }
+          return true;
+        });
       }
       return;
     }
-    if (initial && (task.status === "queued" || needsResubmission(task))) {
+    if (action === "submit" && (task.status === "queued" || needsResubmission(task))) {
       const submissionId = task.status === "queued" ? task.id : crypto.randomUUID();
       await validateLayerDirectory(task.draft);
       const available = await Promise.all(
@@ -519,6 +543,7 @@ async function runTask(id: string, initial = false) {
       task.submittedAt = Date.now();
       task.status = "submitting";
       task.recovery = combination.initialRecovery?.(submissionId);
+      delete task.polling;
       const claimed = await mutateTasks((tasks) => {
         const current = tasks.find((value) => value.id === task.id);
         if (current?.status !== saved.status) return { tasks, result: false };
@@ -532,14 +557,11 @@ async function runTask(id: string, initial = false) {
         if (error instanceof HttpError) {
           task.httpStatus = error.status;
           if (error.status === 429) {
-            const seconds = Number(error.retryAfter);
-            const until =
-              error.retryAfter && !Number.isFinite(seconds)
-                ? Date.parse(error.retryAfter)
-                : Date.now() + (Number.isFinite(seconds) ? seconds : 5) * 1000;
+            const now = Date.now();
+            const until = retryAfterTime(error.retryAfter, now) ?? now + 5_000;
             providerBlockedUntil.set(
               combination.provider,
-              Number.isFinite(until) ? Math.max(Date.now(), until) : Date.now() + 5000,
+              Math.max(providerBlockedUntil.get(combination.provider) ?? 0, until),
             );
           }
         }
@@ -549,6 +571,8 @@ async function runTask(id: string, initial = false) {
       }
       task.recovery = recoveryFrom(combination, response, submissionId);
       task.providerTaskId = task.recovery?.remoteId ?? providerId(response);
+      task.awaitingResults = !!task.recovery;
+      if (task.recovery) task.polling = newPollingWindow();
       const { conversations: _conversations, ...metadata } = responseMetadata(response);
       task.metadata = { ...task.metadata, ...metadata };
       task.status = "generating";
@@ -563,6 +587,7 @@ async function runTask(id: string, initial = false) {
         ) {
           delete task.recovery;
           delete task.providerTaskId;
+          delete task.polling;
         }
         const result = runwareResponse(response, submissionId, "submit");
         await receive(task, result.images, result.done, result.metadata, result.failures);
@@ -574,28 +599,25 @@ async function runTask(id: string, initial = false) {
           return;
         }
       }
-      task.status = "generating";
-      await saveTask({ ...task });
     }
     if (!task.recovery) throw new Error("Original task cannot be queried; no new request was sent.");
+    if (action === "retrieve" || !task.polling) task.polling = newPollingWindow(task.polling);
     task.awaitingResults = true;
     task.status = "generating";
     await saveTask({ ...task });
-    let interval = 2000;
-    for (;;) {
-      const result = await poll(combination, task.recovery);
-      if (result.images.length || result.failures !== undefined || result.done)
+    await queryTask(task, combination, async (result) => {
+      const hasFailureChanges =
+        result.failures !== undefined && (result.failures.length > 0 || task.results.length > 0);
+      if (result.done || result.images.length || hasFailureChanges)
         await receive(task, result.images, result.done, result.metadata, result.failures);
-      if (result.done) return;
-      task.status = "generating";
-      await saveTask({ ...task });
-      await pause(interval);
-      interval = Math.min(10000, Math.round(interval * 1.3));
-    }
+      return result.done;
+    });
   } catch (error) {
     if (getState().tasks.find((entry) => entry.id === id)?.status === "cancelled") return;
     if (error instanceof HttpError) task.httpStatus = error.status;
-    if (!initial && saved.status === "submission-unknown" && !task.results.length) task.status = "submission-unknown";
+    if (error instanceof PollingTimeoutError) task.status = "retrieval-failed";
+    else if (action !== "submit" && saved.status === "submission-unknown" && !task.results.length)
+      task.status = "submission-unknown";
     else if (!["submission-unknown", "submission-failed", "failed"].includes(task.status))
       task.status =
         task.awaitingResults && task.recovery
@@ -603,7 +625,7 @@ async function runTask(id: string, initial = false) {
           : task.results.some((result) => (result.url || result.layerSources) && !result.assetId)
             ? "download-failed"
             : "failed";
-    task.error = sanitizeDiagnostic(error);
+    task.error = error instanceof PollingTimeoutError ? t("retrievalTimeout") : sanitizeDiagnostic(error);
     task.updatedAt = Date.now();
     await saveTask({ ...task });
   }
@@ -620,8 +642,9 @@ export async function resumeTasks() {
   for (const saved of getState().tasks) {
     if (saved.cloudGroupId) continue;
     if (saved.status === "submitting") await saveTask({ ...saved, status: "submission-unknown" });
-    else if (saved.status === "queued") void execute(saved.id, true).catch(() => {});
-    else if (saved.status === "generating" || saved.status === "downloading") void execute(saved.id).catch(() => {});
+    else if (saved.status === "queued") void execute(saved.id, "submit").catch(() => {});
+    else if (saved.status === "generating" || saved.status === "downloading")
+      void execute(saved.id, "restore").catch(() => {});
   }
   const { resumeCloudJobs } = await import("../batch/service");
   await resumeCloudJobs();

@@ -23,11 +23,11 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 | `get_model`         | 返回单个组合的参数 schema。传入 `includeDocumentation: true` 可附带该组合绑定的一份文档。                    |
 | `validate_creation` | 检查创作参数、素材是否存在、供应商密钥是否已配置及输出目录，不向供应商提交请求。                             |
 | `generate`          | 提交普通创作，返回批次与任务 ID，不等待生图完成。                                                            |
-| `submit_batch`      | 提交供应商原生云端批处理，本地准备完成后返回批次 ID 和任务数。上传、提交和获取结果在后台执行。                 |
+| `submit_batch`      | 提交供应商原生云端批处理，本地准备完成后返回批次 ID 和任务数。上传和提交在后台执行。                         |
 | `list_tasks`        | 分页查询任务，可按来源、创作模式、状态、是否已有结果、批次 ID 和调用标识筛选。                               |
 | `get_task`          | 查询任务状态和结果，支持通过 `includeCreation` 读取单次创作的参数。                                           |
-| `get_batch`         | 按状态统计批次中的任务和云端分组，支持通过 `includeGroups` 查询分组详情。                                    |
-| `resume_task`       | 继续获取原任务结果或下载；云端任务恢复所属批次。不会重新提交生成请求。                                       |
+| `get_batch`         | 读取本地记录的任务和云端分组状态，支持通过 `includeGroups` 查看分组详情。                                    |
+| `resume_task`       | 继续获取或下载原任务的结果。云端任务触发所属批次的一轮查询和结果保存。                                       |
 | `cancel_batch`      | 普通创作仅取消尚未提交的请求；云端批处理向供应商请求取消。                                                   |
 | `find_assets`       | 查询完整图库，支持精确 `assetId` 或 `query` 中的 ID 片段，以及来源筛选。                                     |
 | `get_image`         | 按 asset ID 读取图库图片或未入库结果；默认返回 PNG 预览，`variant: "original"` 读取原图。原始 SVG 返回文本。 |
@@ -43,7 +43,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 2. 通过 `find_assets` 查找图库图片，或通过 `import_image` 导入素材。按需调用 `get_image` 查看内容。
 3. 构造 `creation`，调用 `validate_creation`。请求通过时返回 `valid: true`。校验失败时，`valid: false` 附带 `issues`，其中包括错误码、消息和涉及的素材 ID。校验范围包括参数、素材、凭据和输出目录。
 4. 使用新的 `requestId` 调用 `generate`，或把多个创作条目放入 `submit_batch.items`。
-5. 普通创作返回 `batchId` 和 `taskIds`，通过 `get_task` 查询单个任务。云端批处理返回 `batchId` 和 `taskCount`，通过 `get_batch` 查看进度，通过 `list_tasks({ batchId })` 分页获取任务和结果。任务仍在进行时，`get_task` 会返回建议的 `pollAfterMs`。
+5. 普通创作返回 `batchId` 和 `taskIds`。使用 `get_task` 查询任务，进行中的任务会返回建议的 `pollAfterMs`。云端批处理返回 `batchId` 和 `taskCount`。使用 `list_tasks({ batchId })` 获取任务 ID，按需为一个未完成任务调用 `resume_task`，再用 `get_batch` 查看刷新后的进度。
 
 `get_batch` 的 `taskCounts` 按状态统计仍可查询的任务，`cloudGroupCounts` 统计云端分组。计数为零的状态会省略。传入 `includeGroups: true` 可查看每个云端分组的状态和错误。
 
@@ -117,6 +117,10 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 `requestId` 可用于找回同一调用的任务。任务和调用标识保存在本地，重启后仍可查询；已从历史删除的任务不参与任务查询。
 
 ## 重试与错误
+
+普通异步创作收到供应商确认后开始 20 分钟的结果查询窗口。处理中固定间隔 2 秒。断线、限流和暂时性服务故障按连续错误次数等待 2、4、8、16、30 秒；供应商提供更长的 `Retry-After` 时遵循该值。收到有效状态后恢复 2 秒间隔。单次状态请求最多等待 60 秒，且受窗口剩余时间约束。窗口截止后保留原任务和已取得的结果。桌面重试及 `resume_task` 会用原供应商任务 ID 开启新的查询窗口。应用重启沿用已保存的窗口。
+
+云端 Batch 按需刷新。桌面的「刷新状态」「继续获取」和 MCP 的 `resume_task` 发起一轮状态查询，随后保存已可用的结果。`get_task` 和 `get_batch` 读取本地已记录的状态。云端批次的处理和结果保留期限由供应商决定。
 
 `generate` 和 `submit_batch` 必须提供 `requestId`。响应丢失时，使用相同标识和相同参数重试，服务返回原批次并标记 `reused: true`。同一标识搭配不同参数返回 `REQUEST_ID_CONFLICT`。查询批次记录存在期间，这个标识不会创建第二批任务；有意重新生成须使用新标识。幂等标识不代表供应商支持原生幂等。
 

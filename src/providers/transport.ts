@@ -23,6 +23,13 @@ export class HttpError extends Error {
   }
 }
 
+export function retryAfterTime(header: string | undefined, now: number): number | undefined {
+  const value = header?.trim();
+  if (!value) return;
+  const time = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(time) ? Math.max(now, time) : undefined;
+}
+
 export async function send(request: CompiledRequest): Promise<Json> {
   if (object(request.body).stream === true) {
     const images: Json[] = [];

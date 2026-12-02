@@ -91,6 +91,7 @@ export interface CompiledRequest {
   provider: ProviderId | string;
   authHeader: string;
   authPrefix: string;
+  timeoutMs?: number;
   headers?: Record<string, string>;
   body?: Json;
   multipart?: { name: string; text?: string; dataUrl?: string; fileName?: string }[];

@@ -19,7 +19,14 @@ import { providerNames } from "../models/shared";
 import { useApplication } from "../services/store";
 import { native } from "../services/native";
 import { b } from "./messages";
-import { cloudSummary, failedDrafts } from "./service";
+import {
+  canRefreshCloudBatch,
+  cloudSummary,
+  failedDrafts,
+  isCloudBusy,
+  resumeCloudBatch,
+  retryCloudSubmission,
+} from "./service";
 import { parameterAssetIds } from "../services/parameterAssets";
 import { HistoryMode } from "../history/HistoryMode";
 import { taskUsesAsset, type RelatedHistoryScope } from "../history/related";
@@ -257,6 +264,10 @@ export function BatchHistory({
         )}
         {shown.map(({ batch, requests, summary }) => {
           const groups = batch.cloud!.groups;
+          const canRefresh = canRefreshCloudBatch(batch, requests);
+          const canResubmit = groups.some((group) => group.status === "submission-failed");
+          const busy = isCloudBusy(batch.id);
+          const refreshLabel = ["retrieval-failed", "retrieving"].includes(summary) ? "resume" : "refreshStatus";
           const failed = failedDrafts(batch, requests);
           const saved = requests.reduce((sum, task) => sum + task.results.filter((result) => result.assetId).length, 0);
           const processed = groups.every((group) => group.processed !== undefined)
@@ -284,6 +295,28 @@ export function BatchHistory({
                   </span>
                 )}
               </header>
+              {(canRefresh || canResubmit) && (
+                <div className="cloud-batch-details">
+                  {canRefresh && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void resumeCloudBatch(batch.id).catch(onError)}
+                    >
+                      {b(refreshLabel)}
+                    </button>
+                  )}
+                  {canResubmit && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void retryCloudSubmission(batch.id).catch(onError)}
+                    >
+                      {b("retrySubmission")}
+                    </button>
+                  )}
+                </div>
+              )}
               {batch.cloud!.items.map((item, index) => {
                 const combination = combinationById(item.draft.combinationId);
                 const children = requests.filter((task) => task.draftItemId === item.id);
