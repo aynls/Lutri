@@ -102,7 +102,6 @@ export interface Recovery {
   statusUrl?: string;
   resultUrl?: string;
   metadata?: Parameters;
-  transientCount?: number;
 }
 
 /** Transient download inputs, removed after layers are exported and the composite is saved. */

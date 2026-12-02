@@ -1,7 +1,7 @@
 import type { Json, Recovery, Parameters } from "../domain/types";
 import { request } from "../models/shared";
 import type { ModelCombination } from "../models/types";
-import { HttpError, object, send, string } from "./transport";
+import { HttpError, NetworkError, object, send, string } from "./transport";
 import { imageResults, responseMetadata, type RemoteImage } from "./results";
 import { runwareResponse } from "./runware";
 
@@ -26,12 +26,18 @@ export async function poll(
   combination: ModelCombination,
   recovery: Recovery,
 ): Promise<{ done: boolean; images: RemoteImage[]; failures?: string[]; metadata?: Parameters }> {
-  const tolerate = () => (recovery.transientCount = (recovery.transientCount ?? 0) + 1) <= 10;
-  const transient = (error: unknown) =>
-    !(error instanceof HttpError) ||
-    error.status === 429 ||
-    error.status >= 500 ||
-    (error.status === 404 && combination.protocol === "bfl");
+  const transient = (error: unknown) => {
+    if (error instanceof NetworkError) return true;
+    if (!(error instanceof HttpError)) return false;
+    if (
+      combination.protocol === "bfl" &&
+      ["Error", "Failed", "Request Moderated", "Content Moderated", "Task not found"].includes(
+        error.providerStatus ?? "",
+      )
+    )
+      return false;
+    return error.status === 429 || error.status >= 500;
+  };
   const query =
     combination.protocol === "runware"
       ? request("runware", "https://api.runware.ai/v1", [{ taskType: "getResponse", taskUUID: recovery.remoteId }])
@@ -48,34 +54,30 @@ export async function poll(
   try {
     response = await send(query);
   } catch (error) {
-    if (!transient(error) || !tolerate()) throw error;
+    if (!transient(error)) throw error;
     return { done: false, images: [] };
   }
   const data = object(response);
   const status = string(data.status);
   if (combination.protocol === "bfl") {
     if (["Pending", "Reasoning", "Generating"].includes(status ?? "")) return { done: false, images: [] };
-    if (status === "Task not found" && tolerate()) return { done: false, images: [] };
     if (status !== "Ready") throw new Error(status ?? JSON.stringify(response));
   }
   if (combination.protocol === "fal") {
     if (status === "IN_QUEUE" || status === "IN_PROGRESS") return { done: false, images: [] };
-    if (status !== "COMPLETED" || !recovery.resultUrl) throw new Error(JSON.stringify(response));
+    if (status !== "COMPLETED" || data.error || data.error_type || !recovery.resultUrl)
+      throw new Error(JSON.stringify(response));
     const query = request("fal", recovery.resultUrl, null);
     query.method = "GET";
     delete query.body;
     try {
       response = await send(query);
     } catch (error) {
-      if (!transient(error) || !tolerate()) throw error;
+      if (!transient(error)) throw error;
       return { done: false, images: [] };
     }
   }
-  if (combination.protocol === "runware") {
-    const result = runwareResponse(response, recovery.remoteId, "poll");
-    delete recovery.transientCount;
-    return result;
-  }
+  if (combination.protocol === "runware") return runwareResponse(response, recovery.remoteId, "poll");
   if (data.errors) throw new Error(JSON.stringify(data.errors));
   if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
     throw new Error(JSON.stringify(response));

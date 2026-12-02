@@ -193,14 +193,22 @@ fn prepare(app: &tauri::AppHandle, request: HttpRequest) -> Result<reqwest::Requ
     Ok(builder)
 }
 
+fn transport_error(error: reqwest::Error) -> Value {
+    let message = error.to_string();
+    if error.is_builder() {
+        return Value::String(message);
+    }
+    serde_json::json!({ "networkError": message })
+}
+
 #[tauri::command]
 pub async fn http_request(
     app: tauri::AppHandle,
     store: tauri::State<'_, Store>,
     request: HttpRequest,
-) -> Result<HttpResponse, String> {
+) -> Result<HttpResponse, Value> {
     let is_recraft = request.provider == "recraft";
-    let response = prepare(&app, request)?.send().await.map_err(|e| e.to_string())?;
+    let response = prepare(&app, request)?.send().await.map_err(transport_error)?;
     let status = response.status().as_u16();
     let retry_after = response
         .headers()
@@ -222,7 +230,7 @@ pub async fn http_request(
     let body = if multipart {
         recraft::multipart_result(&store, response).await?
     } else {
-        response.text().await.map_err(|e| e.to_string())?
+        response.text().await.map_err(transport_error)?
     };
     Ok(HttpResponse {
         status,
