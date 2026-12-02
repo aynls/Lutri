@@ -89,6 +89,7 @@ export type TaskStatus =
   | "queued"
   | "submitting"
   | "submission-unknown"
+  | "submission-failed"
   | "generating"
   | "retrieval-failed"
   | "downloading"

@@ -114,8 +114,14 @@ pub fn in_use_ids(app: &tauri::AppHandle, keep_ids: &[String]) -> Result<HashSet
             let active = match collection.as_str() {
                 "tasks" => match value["status"].as_str() {
                     Some(
-                        "queued" | "submitting" | "submission-unknown" | "generating" | "retrieval-failed"
-                        | "downloading" | "download-failed",
+                        "queued"
+                        | "submitting"
+                        | "submission-unknown"
+                        | "submission-failed"
+                        | "generating"
+                        | "retrieval-failed"
+                        | "downloading"
+                        | "download-failed",
                     ) => true,
                     Some("completed" | "cancelled" | "failed") => false,
                     _ => return Err("Invalid task status".into()),

@@ -18,7 +18,7 @@ import { AssetImage } from "../gallery/AssetImage";
 import { BoardAction } from "../gallery/BoardAction";
 import { outputFrame } from "./components/regionGeometry";
 import { favorite } from "../gallery/actions";
-import { execute } from "../services/generation";
+import { isTaskScheduled, retryTask } from "../services/generation";
 import { changeFeed, removeFeed, useApplication } from "../services/store";
 import { c } from "./messages";
 import { useRequestMasonry } from "./useRequestMasonry";
@@ -119,7 +119,8 @@ export function Feed({
             const id = task.id;
             const model = combinationById(task.draft.combinationId);
             const prompt = displayPrompt(task.draft);
-            const busy = ["queued", "submitting", "generating", "downloading"].includes(task.status);
+            const busy =
+              isTaskScheduled(task.id) || ["queued", "submitting", "generating", "downloading"].includes(task.status);
             return (
               <article className="request-group" key={id}>
                 <header className="request-heading">
@@ -193,7 +194,7 @@ export function Feed({
                             <button
                               className="result-retry"
                               title={t("retry")}
-                              onClick={() => attempt(() => execute(task.id))}
+                              onClick={() => attempt(() => retryTask(task.id))}
                             >
                               <ArrowClockwiseIcon />
                               {t("retry")}

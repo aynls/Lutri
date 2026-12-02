@@ -11,6 +11,7 @@ const statuses = z.enum([
   "queued",
   "submitting",
   "submission-unknown",
+  "submission-failed",
   "generating",
   "retrieval-failed",
   "downloading",

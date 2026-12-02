@@ -220,6 +220,7 @@ button[aria-pressed="true"] {
 .status-failed,
 .status-retrieval-failed,
 .status-download-failed,
+.status-submission-failed,
 .status-submission-unknown {
   color: var(--danger);
   background: var(--danger-soft);

@@ -342,6 +342,14 @@ export async function downloadResults(task: GenerationTask) {
   await saveTask({ ...task });
 }
 
+const needsResubmission = (task: GenerationTask) =>
+  task.status === "submission-failed" || (task.status === "submission-unknown" && !task.recovery);
+
+export function retryTask(id: string): Promise<void> {
+  const task = getState().tasks.find((entry) => entry.id === id);
+  return execute(id, !!task && !task.cloudGroupId && needsResubmission(task));
+}
+
 /** Deduplicate tasks and respect provider cooldowns without limiting concurrency. */
 export function execute(id: string, initial = false): Promise<void> {
   if (deletingTaskIds.has(id)) return Promise.resolve();
@@ -352,7 +360,7 @@ export function execute(id: string, initial = false): Promise<void> {
     return import("../batch/service").then(({ resumeCloudBatch }) => resumeCloudBatch(task.batchId));
   if (!task || task.status === "cancelled" || task.status === "completed") return Promise.resolve();
   if (task.historyDeletedAt && !getState().feed.some((slot) => slot.taskId === id)) return Promise.resolve();
-  // A queued task can only be submitted through the initial queue, never by resume_task.
+  // Submitting requires the initial queue or an explicit desktop retry.
   if (task.status === "queued" && !initial) return Promise.resolve();
   let resolve!: () => void, reject!: (reason: unknown) => void;
   const promise = new Promise<void>((done, fail) => {
@@ -470,7 +478,8 @@ async function runTask(id: string, initial = false) {
       }
       return;
     }
-    if (initial && task.status === "queued") {
+    if (initial && (task.status === "queued" || needsResubmission(task))) {
+      const submissionId = task.status === "queued" ? task.id : crypto.randomUUID();
       await validateLayerDirectory(task.draft);
       const available = await Promise.all(
         task.draft.references.map(async (reference) => ({ reference, exists: await assetExists(reference.assetId) })),
@@ -503,16 +512,16 @@ async function runTask(id: string, initial = false) {
         images: prepared.images,
         imageDimensions: prepared.imageDimensions,
         mask: prepared.mask,
-        taskId: task.id,
+        taskId: submissionId,
         configuration: getState().preferences.providers[combination.provider] ?? {},
       });
       task.compiledPrompt = submittedPrompt(compiled);
       task.submittedAt = Date.now();
       task.status = "submitting";
-      task.recovery = combination.initialRecovery?.(task.id);
+      task.recovery = combination.initialRecovery?.(submissionId);
       const claimed = await mutateTasks((tasks) => {
         const current = tasks.find((value) => value.id === task.id);
-        if (current?.status !== "queued") return { tasks, result: false };
+        if (current?.status !== saved.status) return { tasks, result: false };
         return { tasks: tasks.map((value) => (value.id === task.id ? structuredClone(task) : value)), result: true };
       });
       if (!claimed) return;
@@ -533,13 +542,12 @@ async function runTask(id: string, initial = false) {
               Number.isFinite(until) ? Math.max(Date.now(), until) : Date.now() + 5000,
             );
           }
-          if (error.status >= 400 && error.status < 500) delete task.recovery;
         }
-        task.status =
-          error instanceof HttpError && error.status >= 400 && error.status < 500 ? "failed" : "submission-unknown";
+        delete task.recovery;
+        task.status = "submission-failed";
         throw error;
       }
-      task.recovery = recoveryFrom(combination, response, task.id);
+      task.recovery = recoveryFrom(combination, response, submissionId);
       task.providerTaskId = task.recovery?.remoteId ?? providerId(response);
       const { conversations: _conversations, ...metadata } = responseMetadata(response);
       task.metadata = { ...task.metadata, ...metadata };
@@ -551,12 +559,12 @@ async function runTask(id: string, initial = false) {
           body.error ||
           (!array(body.data).length &&
             array(body.errors).length > 0 &&
-            !array(body.errors).some((entry) => object(entry).taskUUID === task.id))
+            !array(body.errors).some((entry) => object(entry).taskUUID === submissionId))
         ) {
           delete task.recovery;
           delete task.providerTaskId;
         }
-        const result = runwareResponse(response, task.id, "submit");
+        const result = runwareResponse(response, submissionId, "submit");
         await receive(task, result.images, result.done, result.metadata, result.failures);
         if (result.done) return;
       } else {
@@ -587,8 +595,8 @@ async function runTask(id: string, initial = false) {
   } catch (error) {
     if (getState().tasks.find((entry) => entry.id === id)?.status === "cancelled") return;
     if (error instanceof HttpError) task.httpStatus = error.status;
-    if (saved.status === "submission-unknown" && !task.results.length) task.status = "submission-unknown";
-    else if (task.status !== "submission-unknown" && task.status !== "failed")
+    if (!initial && saved.status === "submission-unknown" && !task.results.length) task.status = "submission-unknown";
+    else if (!["submission-unknown", "submission-failed", "failed"].includes(task.status))
       task.status =
         task.awaitingResults && task.recovery
           ? "retrieval-failed"

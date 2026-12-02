@@ -123,6 +123,7 @@ export function inUseAssetIds(): string[] {
           "queued",
           "submitting",
           "submission-unknown",
+          "submission-failed",
           "generating",
           "retrieval-failed",
           "downloading",
@@ -383,7 +384,9 @@ function relatedAssetIds(
   const needed = tasks.filter(
     (task) =>
       visibleTasks.has(task.id) ||
-      ["queued", "submitting", "submission-unknown", "generating", "downloading"].includes(task.status),
+      ["queued", "submitting", "submission-unknown", "submission-failed", "generating", "downloading"].includes(
+        task.status,
+      ),
   );
   const drafts = [
     draft,

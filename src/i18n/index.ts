@@ -267,6 +267,7 @@ const messages = {
   queued: ["Queued", "等待提交", "待機中"],
   submitting: ["Submitting", "提交中", "送信中"],
   "submission-unknown": ["Submission unknown", "提交结果未知", "送信結果不明"],
+  "submission-failed": ["Submission failed", "提交失败", "送信失敗"],
   generating: ["Generating", "生成中", "生成中"],
   downloading: ["Downloading", "下载中", "ダウンロード中"],
   "download-failed": ["Download failed", "下载失败", "ダウンロード失敗"],

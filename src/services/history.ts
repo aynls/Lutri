@@ -9,7 +9,9 @@ export const canDeleteHistory = (task: GenerationTask) =>
   (!task.cloudGroupId ||
     !!getState().batches.find((batch) => batch.id === task.batchId && canDeleteCloudBatch(batch))) &&
   !isTaskScheduled(task.id) &&
-  ["completed", "failed", "retrieval-failed", "download-failed", "cancelled"].includes(task.status);
+  ["completed", "failed", "submission-failed", "retrieval-failed", "download-failed", "cancelled"].includes(
+    task.status,
+  );
 
 /** Hide history independently from feed slots, recovery and gallery assets. */
 export async function deleteHistory(ids: string[]) {

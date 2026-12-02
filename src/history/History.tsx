@@ -16,7 +16,7 @@ import { ModelIcon } from "../components/ModelIcon";
 import { t } from "../i18n";
 import { combinationById } from "../models";
 import { providerNames } from "../models/shared";
-import { execute } from "../services/generation";
+import { isTaskScheduled, retryTask } from "../services/generation";
 import { AssetImage } from "../gallery/AssetImage";
 import { useApplication } from "../services/store";
 import { parameterAssetIds } from "../services/parameterAssets";
@@ -110,7 +110,9 @@ export function History({
             (status === "active"
               ? active.has(task.status)
               : status === "failed"
-                ? ["failed", "retrieval-failed", "download-failed", "submission-unknown"].includes(task.status)
+                ? ["failed", "retrieval-failed", "download-failed", "submission-unknown", "submission-failed"].includes(
+                    task.status,
+                  )
                 : task.status === status)) &&
           (!query ||
             displayPrompt(task.draft).toLowerCase().includes(query) ||
@@ -314,7 +316,7 @@ export function History({
             </header>
             {requests.map((task) => {
               const combination = combinationById(task.draft.combinationId);
-              const busy = active.has(task.status);
+              const busy = active.has(task.status) || isTaskScheduled(task.id);
               const resultIds = task.results.flatMap((result) => {
                 const entry = result.assetId ? assets.get(result.assetId) : undefined;
                 return entry && entry.availability !== "missing" ? [entry.asset.id] : [];
@@ -369,7 +371,7 @@ export function History({
                           <button
                             title={t("retry")}
                             aria-label={t("retry")}
-                            onClick={() => void execute(task.id).catch(onError)}
+                            onClick={() => void retryTask(task.id).catch(onError)}
                           >
                             <PlayIcon size={15} />
                           </button>
