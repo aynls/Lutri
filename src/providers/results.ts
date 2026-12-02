@@ -59,11 +59,10 @@ export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
     const sample = string(object(result.result).sample);
     return sample ? [{ url: sample, mediaType: imageSourceMediaType(sample) }] : [];
   }
-  if (protocol === "fal")
-    return array(result.images).map((item) => ({
-      url: string(object(item).url),
-      mediaType: resultMediaType(object(item)),
-    }));
+  if (protocol === "fal") {
+    const images = Array.isArray(result.images) ? result.images : result.image ? [result.image] : [];
+    return images.map((item) => ({ url: string(object(item).url), mediaType: resultMediaType(object(item)) }));
+  }
   if (protocol === "qwen")
     return array(object(result.output).choices).flatMap((choice) =>
       array(object(object(choice).message).content).flatMap((part) => {

@@ -34,7 +34,7 @@ Each model has its own strengths and ways of interpreting an idea. Lutri tailors
 | **Recraft** | Recraft v4.1, Recraft v4.1 pro, Recraft v4.1 utility, Recraft v4.1 utility pro, Recraft V4.1 Flash V2, Recraft v4 styles, Recraft v4 styles pro<br>**SVG:** Recraft V4 Vector, Recraft V4 Pro Vector, Recraft V4.1 Vector, Recraft V4.1 Pro Vector, Recraft V4 Styles Vector, Recraft V4 Styles Pro Vector |
 | **Ideogram** | Ideogram 4.6 via the official API, Ideogram 4.5, Ideogram 4.0 |
 | **MiniMax** | MiniMax H3-Image, MiniMax H3-Image HighSpeed |
-| **Kling** | Kling Image 4.0 via Runware, with native 8K generation and ordered image sets |
+| **Kling** | Kling Image 4.0 via Runware and fal, with native 8K generation and ordered image sets |
 
 ### Providers
 
