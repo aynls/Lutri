@@ -738,7 +738,7 @@ export default function App() {
                       >
                         {maskEntry && maskReferenceEntry ? (
                           <>
-                            <AssetImage key={maskReferenceEntry.asset.id} entry={maskReferenceEntry} thumbnail />
+                            <AssetImage key={maskReferenceEntry.asset.id} entry={maskReferenceEntry} />
                             <span
                               className="mask-preview-overlay"
                               aria-hidden="true"

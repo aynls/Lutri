@@ -1,6 +1,6 @@
 import type { GenerationDraft } from "../domain/types";
 import type { ModelCombination } from "../models/types";
-import { assetData } from "../services/native";
+import { assetData, assetInputData } from "../services/native";
 import { prepareMask } from "../services/masks";
 import { c } from "./messages";
 import { orderedCreationDraft } from "../models/creation";
@@ -81,12 +81,12 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
   if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 256 || maximum > 8192))
     throw new Error(`${c("maxEdge")}: 256–8192`);
   if (draft.inputPreparation && draft.inputPreparation.version !== 1) throw new Error(c("prepare"));
-  const originals = await Promise.all(draft.references.map((ref) => assetData(ref.assetId)));
+  const originals = await Promise.all(draft.references.map((ref) => assetInputData(ref.assetId)));
   const policy = policyFor(draft, combination);
   const dimensions: { width: number; height: number }[] = [];
   const images: string[] = [];
   let sourceDimensions: { width: number; height: number } | undefined;
-  for (const original of originals) {
+  for (const { dataUrl: original, hasOrientation } of originals) {
     const image = await bitmap(original);
     try {
       sourceDimensions ??= { width: image.width, height: image.height };
@@ -95,12 +95,15 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
       const mime = original.slice(5, original.indexOf(";"));
       if (policy.opaque) assertOpaque(image);
       const needsEncoding =
+        hasOrientation ||
         width !== image.width ||
         height !== image.height ||
         (policy.mediaTypes && !policy.mediaTypes.includes(mime)) ||
         policy.opaque;
+      const canKeepJpeg =
+        hasOrientation && mime === "image/jpeg" && (!policy.mediaTypes || policy.mediaTypes.includes(mime));
       const encoded = needsEncoding
-        ? encode(image, width, height, true, policy.opaque ? "image/jpeg" : "image/png")
+        ? encode(image, width, height, true, policy.opaque || canKeepJpeg ? "image/jpeg" : "image/png")
         : original;
       if (policy.maxEncodedBytes && encoded.slice(encoded.indexOf(",") + 1).length > policy.maxEncodedBytes)
         throw new Error(c("inputLimit"));

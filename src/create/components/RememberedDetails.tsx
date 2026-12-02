@@ -9,7 +9,7 @@ export function RememberedDetails({
 }: {
   name: string;
   title: ReactNode;
-  children: ReactNode;
+  children: ReactNode | (() => ReactNode);
   defaultOpen?: boolean;
   className?: string;
 }) {
@@ -28,7 +28,7 @@ export function RememberedDetails({
       }}
     >
       <summary>{title}</summary>
-      {children}
+      {typeof children === "function" ? (open ? children() : null) : children}
     </details>
   );
 }

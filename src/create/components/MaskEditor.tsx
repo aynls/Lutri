@@ -12,7 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import type { GalleryEntry, GenerationDraft, StoredImage } from "../../domain/types";
 import { t } from "../../i18n";
-import { assetData, imageUrl } from "../../services/native";
+import { assetData, assetDimensions, imageUrl, type ImageDimensions } from "../../services/native";
 import { saveMask } from "../../services/store";
 import { Dialog } from "../../components/Dialog";
 import { useEditHistory } from "../../components/useEditHistory";
@@ -43,12 +43,28 @@ export function MaskEditor({
         ? draft.references.find((ref) => ref.id === draft.editTargetId)
         : draft.references[0],
     entry = gallery.find((entry) => entry.asset.id === reference?.assetId);
+  const assetId = entry?.asset.id;
+  const [source, setSource] = useState<{ id: string; size: ImageDimensions | null }>();
+  useEffect(() => {
+    if (!assetId) return;
+    let active = true;
+    void assetDimensions(assetId)
+      .catch(() => null)
+      .then((size) => {
+        if (active) setSource({ id: assetId, size });
+      });
+    return () => {
+      active = false;
+    };
+  }, [assetId]);
+  const dimensions = source?.id === assetId ? source?.size : undefined;
   return (
     <Dialog title={t("mask")} className="mask-dialog" onClose={onClose}>
-      {entry && reference ? (
+      {entry && reference && dimensions ? (
         <MaskWorkspace
           key={entry.asset.id}
           entry={entry}
+          dimensions={dimensions}
           mask={
             draft.mask?.referenceId === reference.id
               ? masks.find((entry) => entry.asset.id === draft.mask?.assetId)
@@ -63,25 +79,29 @@ export function MaskEditor({
           }}
         />
       ) : (
-        <div className="empty-state">{t("missing")}</div>
+        <div className="empty-state">
+          {entry && dimensions === undefined ? <span className="spinner" /> : t("missing")}
+        </div>
       )}
     </Dialog>
   );
 }
 function MaskWorkspace({
   entry,
+  dimensions,
   mask,
   onApply,
   onClose,
   onError,
 }: {
   entry: GalleryEntry;
+  dimensions: ImageDimensions;
   mask?: StoredImage;
   onApply: (dataUrl: string) => Promise<void>;
   onClose: () => void;
   onError: (error: unknown) => void;
 }) {
-  const { width, height } = entry.asset;
+  const { width, height } = dimensions;
   const view = useCanvasViewport(width, height),
     history = useEditHistory("", 20);
   const [rasterCanvas] = useState(() => document.createElement("canvas"));
@@ -127,7 +147,8 @@ function MaskWorkspace({
         image.src = await assetData(mask.asset.id);
         await image.decode();
         if (disposed) return;
-        context.drawImage(image, 0, 0, width, height);
+        if (image.naturalWidth !== width || image.naturalHeight !== height) onError(new Error(t("maskSizeError")));
+        else context.drawImage(image, 0, 0);
       }
       if (!disposed) history.reset(raster.current.toDataURL("image/png"));
     };

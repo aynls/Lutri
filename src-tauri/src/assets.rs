@@ -1,6 +1,6 @@
 use crate::storage::Store;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{GenericImageView, ImageFormat};
+use image::{metadata::Orientation, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -281,6 +281,37 @@ pub fn asset_data(store: tauri::State<Store>, id: String, preview: Option<bool>)
         value["asset"]["mediaType"].as_str().ok_or("Missing media type")?
     };
     Ok(format!("data:{media};base64,{}", STANDARD.encode(bytes)))
+}
+
+#[tauri::command]
+pub async fn asset_image_info(store: tauri::State<'_, Store>, id: String, include_data: bool) -> Result<Value, String> {
+    let _guard = store.library.read().map_err(|e| e.to_string())?;
+    let entry = image_entry(&store, &id)?;
+    let asset = &entry["asset"];
+    let media = asset["mediaType"].as_str().ok_or("Missing media type")?;
+    let path = entry["path"].as_str().ok_or("Missing asset path")?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut info = if media == "image/svg+xml" {
+        json!({ "width": asset["width"], "height": asset["height"], "hasOrientation": false })
+    } else {
+        let format = image::guess_format(&bytes).map_err(|e| e.to_string())?;
+        let mut decoder = ImageReader::with_format(std::io::Cursor::new(&bytes), format)
+            .into_decoder()
+            .map_err(|e| e.to_string())?;
+        let (mut width, mut height) = decoder.dimensions();
+        let orientation = decoder.orientation().map_err(|e| e.to_string())?;
+        if matches!(
+            orientation,
+            Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH
+        ) {
+            std::mem::swap(&mut width, &mut height);
+        }
+        json!({ "width": width, "height": height, "hasOrientation": orientation != Orientation::NoTransforms })
+    };
+    if include_data {
+        info["dataUrl"] = json!(format!("data:{media};base64,{}", STANDARD.encode(bytes)));
+    }
+    Ok(info)
 }
 
 #[tauri::command]

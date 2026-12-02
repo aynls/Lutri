@@ -65,6 +65,7 @@ pub fn run() {
             assets::mask_save,
             assets::asset_download,
             assets::asset_data,
+            assets::asset_image_info,
             assets::asset_exists,
             assets::asset_export,
             assets::assets_export,
