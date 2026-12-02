@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef } from "react";
 import type { GenerationDraft } from "../../domain/types";
 import { insertReference } from "../../domain/references";
 import { t } from "../../i18n";
+import type { PromptUsage } from "../../models/types";
 import { c } from "../messages";
 
 function serialize(node: Node): string {
@@ -24,16 +25,20 @@ export function PromptField({
   onChange,
   onWriters,
   limit,
+  usage,
   regions,
 }: {
   draft: GenerationDraft;
   onChange: (draft: GenerationDraft) => void;
   onWriters?: () => void;
   limit?: { min?: number; max: number };
+  usage?: PromptUsage;
   regions?: boolean;
 }) {
   const labelId = useId();
   const limitId = useId();
+  const length = draft.prompt.length;
+  const invalid = usage ? !!usage.error : !!limit && (length > limit.max || (length > 0 && length < (limit.min ?? 0)));
   const input = useRef<HTMLDivElement>(null),
     selection = useRef<Range | null>(null);
   const publish = () => {
@@ -109,10 +114,7 @@ export function PromptField({
         aria-multiline="true"
         aria-labelledby={labelId}
         aria-describedby={limitId}
-        aria-invalid={
-          (limit && (draft.prompt.length > limit.max || (!!draft.prompt && draft.prompt.length < (limit.min ?? 0)))) ||
-          undefined
-        }
+        aria-invalid={invalid}
         onInput={publish}
         onKeyUp={remember}
         onMouseUp={remember}
@@ -131,15 +133,9 @@ export function PromptField({
           publish();
         }}
       />
-      <div
-        id={limitId}
-        className={`prompt-length${limit && draft.prompt.length > limit.max ? " error-text" : " muted"}`}
-      >
-        <span>{limit && draft.prompt.length > limit.max ? c("promptLimit") : ""}</span>
-        <span>
-          {draft.prompt.length.toLocaleString()}
-          {limit ? ` / ${limit.max.toLocaleString()}` : ""}
-        </span>
+      <div id={limitId} className={`prompt-length ${invalid ? "error-text" : "muted"}`}>
+        <span>{usage?.limits ?? (invalid ? c("promptLimit") : "")}</span>
+        <span>{usage?.counter ?? `${length.toLocaleString()}${limit ? ` / ${limit.max.toLocaleString()}` : ""}`}</span>
       </div>
       <div className="reference-tokens">
         {draft.references.map((reference) => (

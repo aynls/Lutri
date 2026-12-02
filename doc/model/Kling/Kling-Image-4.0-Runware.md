@@ -17,6 +17,6 @@ Lutri 使用 Runware 密钥，以 `Authorization: Bearer` 认证，向 `https://
 
 独立出图和组图最多接收 10 张参考图。Lutri 保持 `inputs.referenceImages` 的顺序，并在编译 `positivePrompt` 时将图片引用替换为 Runware 的 `<<<image_1>>>` 等标记。每张参考图至少 300 × 300 像素，宽高比介于 2:5 和 5:2，文件最大 30 MB。网页的主体图和风格图分别使用专用字段。
 
-提示词上限按 Runware 的 ASCII 与非 ASCII 字符权重计算。有普通参考图时总长还受 10,000 字符限制。
+提示词计数以最终发送的文本为准，图片引用按替换后的标记计入。普通模式按 50,000 ASCII 或 21,000 非 ASCII 字符计算，8–10 张参考图时分别为 10,000 和 4,200，长图模式分别为 166,000 和 71,000。混合文本按各类字符占各自上限的比例之和计入。带普通参考图时总长还受 10,000 字符限制。界面计数与提交校验共用这些规则。
 
 [Runware 模型参数与尺寸](https://runware.ai/docs/models/klingai-image-4-0) · [组图](https://runware.ai/docs/models/klingai-image-4-0/guides/image-series) · [参考图](https://runware.ai/docs/models/klingai-image-4-0/guides/reference-images) · [长图](https://runware.ai/docs/models/klingai-image-4-0/guides/product-pages-and-websites) · [任务轮询](https://runware.ai/docs/models-api/task-polling)

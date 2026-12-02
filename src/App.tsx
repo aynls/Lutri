@@ -709,6 +709,7 @@ export default function App() {
                   onChange={changeDraft}
                   onWriters={() => setWriters(true)}
                   limit={combination.promptLimit}
+                  usage={combination.measurePrompt?.(state.draft)}
                   regions={!!combination.regions}
                 />
                 {!!combination.maxReferences && (

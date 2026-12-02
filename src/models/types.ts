@@ -42,6 +42,12 @@ export interface FieldDefinition {
 
 export type ModelIssue = string | { field: string; message: string };
 
+export interface PromptUsage {
+  counter: string;
+  limits?: string;
+  error?: string;
+}
+
 export interface ParameterGroup {
   id: "frame" | "generation" | "style" | "output" | "advanced";
   fields: readonly string[];
@@ -125,6 +131,7 @@ export interface ModelCombination {
   /** Opt-in creation intent. Native routes use the prompt as written. */
   creationControl?: "prompt" | "style" | "context" | "native";
   promptLimit?: { min?: number; max: number };
+  measurePrompt?: (draft: GenerationDraft) => PromptUsage;
   inputPolicy?: InputPolicy | ((draft: GenerationDraft) => InputPolicy);
   Form: ComponentType<FormProps>;
   documentationPath: string;

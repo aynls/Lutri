@@ -2,11 +2,11 @@ import { ParameterFields } from "../../create/components/Fields";
 import { c } from "../../create/messages";
 import { compilePrompt } from "../../domain/references";
 import type { GenerationDraft, Parameters } from "../../domain/types";
-import { label, localize, t } from "../../i18n";
+import { label, locale, localize, t } from "../../i18n";
 import { aspect, count, format, number, resolution, select, text } from "../fields";
 import { runware, take } from "../requests";
 import { referenceLimit, validateFields, values } from "../shared";
-import type { FieldDefinition, ModelCombination, ModelIssue } from "../types";
+import type { FieldDefinition, ModelCombination, ModelIssue, PromptUsage } from "../types";
 
 const sizes = {
   "1:1": [
@@ -101,15 +101,8 @@ const fields: FieldDefinition[] = [
   number("outputQuality", ["Compression quality", "压缩质量", "圧縮品質"], 20, 99),
 ];
 
-function validate(draft: GenerationDraft): ModelIssue[] {
-  const issues: ModelIssue[] = validateFields(fields, draft);
+function measurePrompt(draft: GenerationDraft, prompt = promptFor(draft)): PromptUsage {
   const referenceCount = draft.references.length;
-  if (isProductPage(draft) && !referenceCount)
-    issues.push({
-      field: "references",
-      message: localize(label("Add a product image", "请添加商品图", "商品画像を追加してください")),
-    });
-  const prompt = promptFor(draft);
   let ascii = 0;
   let nonAscii = 0;
   for (const character of prompt) {
@@ -117,19 +110,53 @@ function validate(draft: GenerationDraft): ModelIssue[] {
     else nonAscii++;
   }
   const [asciiLimit, nonAsciiLimit] = isPage(draft)
-    ? [166000, 71000]
+    ? [166_000, 71_000]
     : referenceCount >= 8
-      ? [10000, 4200]
-      : [50000, 21000];
-  if (
-    !prompt.trim() ||
-    (referenceCount > 0 && ascii + nonAscii > 10000) ||
-    ascii * nonAsciiLimit + nonAscii * asciiLimit > asciiLimit * nonAsciiLimit
-  )
+      ? [10_000, 4_200]
+      : [50_000, 21_000];
+  const count = ascii + nonAscii;
+  const totalLimit = referenceCount ? 10_000 : Infinity;
+  const formattedCount = count.toLocaleString(locale);
+  if (totalLimit <= nonAsciiLimit) {
+    const limit = totalLimit.toLocaleString(locale);
+    return {
+      counter: `${formattedCount} / ${limit}`,
+      error: count > totalLimit ? `${c("promptLimit")} ≤ ${limit}` : undefined,
+    };
+  }
+  const weight = ascii * nonAsciiLimit + nonAscii * asciiLimit;
+  const capacity = asciiLimit * nonAsciiLimit;
+  const usage = (Math.ceil((weight * 1000) / capacity) / 1000).toLocaleString(locale, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
+  const asciiMax = asciiLimit.toLocaleString(locale);
+  const nonAsciiMax = nonAsciiLimit.toLocaleString(locale);
+  const limits = localize(
+    label(
+      `${asciiMax} ASCII / ${nonAsciiMax} non-ASCII`,
+      `${asciiMax} ASCII / ${nonAsciiMax} 非 ASCII`,
+      `${asciiMax} ASCII / ${nonAsciiMax} 非 ASCII`,
+    ),
+  );
+  return {
+    counter: `${formattedCount} · ${usage}`,
+    limits,
+    error: count > totalLimit || weight > capacity ? `${c("promptLimit")} · ${limits}` : undefined,
+  };
+}
+
+function validate(draft: GenerationDraft, prompt = promptFor(draft)): ModelIssue[] {
+  const issues: ModelIssue[] = validateFields(fields, draft);
+  if (isProductPage(draft) && !draft.references.length)
     issues.push({
-      field: "prompt",
-      message: `${c("promptLimit")}: ${referenceCount > 0 ? Math.min(10000, asciiLimit) : asciiLimit}`,
+      field: "references",
+      message: localize(label("Add a product image", "请添加商品图", "商品画像を追加してください")),
     });
+  const error = prompt.trim()
+    ? measurePrompt(draft, prompt).error
+    : localize(label("Enter a prompt", "请输入提示词", "プロンプトを入力してください"));
+  if (error) issues.push({ field: "prompt", message: error });
   return issues;
 }
 
@@ -142,7 +169,7 @@ export const klingImage40Runware: ModelCombination = {
   protocol: "runware",
   maxReferences: 10,
   referenceLimit: (draft) => (isWebpage(draft) ? 0 : isProductPage(draft) ? 3 : 10),
-  promptLimit: { min: 1, max: 166000 },
+  measurePrompt,
   inputPolicy: {
     minEdge: 300,
     maxRatio: 2.5,
@@ -168,7 +195,8 @@ export const klingImage40Runware: ModelCombination = {
   validate,
   compile: (context) => {
     const { draft } = context;
-    const errors = validate(draft);
+    const prompt = promptFor(draft);
+    const errors = validate(draft, prompt);
     const limit = referenceLimit(klingImage40Runware, draft);
     if (context.images.length > limit) errors.push(`${t("references")} ≤ ${limit}`);
     if (errors.length)
@@ -195,6 +223,6 @@ export const klingImage40Runware: ModelCombination = {
       parameters.height = height;
       delete parameters.resolution;
     }
-    return runware("klingai:kling-image@4.0", parameters, { ...context, prompt: promptFor(draft) }, settings, inputs);
+    return runware("klingai:kling-image@4.0", parameters, { ...context, prompt }, settings, inputs);
   },
 };
