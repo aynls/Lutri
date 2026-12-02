@@ -156,6 +156,11 @@ const messages = {
   savedStyles: label("Saved styles", "收藏样式", "保存済みスタイル"),
   noStyles: label("No saved styles", "暂无收藏样式", "保存済みスタイルなし"),
   invalidDimensions: label("Invalid image dimensions", "图片尺寸无效", "画像サイズが無効です"),
+  imageFiltered: label(
+    "Image withheld by the provider",
+    "供应商未提供此图片",
+    "プロバイダーはこの画像を提供しませんでした",
+  ),
   unsupportedPurpose: label(
     "This combination accepts ordered reference images only",
     "此组合仅支持按顺序输入参考图",

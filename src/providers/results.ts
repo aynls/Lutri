@@ -1,4 +1,5 @@
 import type { Json, LayerSource, Parameters } from "../domain/types";
+import { c } from "../create/messages";
 import type { Protocol } from "../models/types";
 import { array, object, string } from "./transport";
 import { layerSource } from "./layers";
@@ -103,7 +104,12 @@ export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
     const mime = resultMediaType(value, outputFormat);
     const url = resultUrl(value, outputFormat);
     const hasLayers = protocol === "runware" && Array.isArray(object(value.outputs).layers);
-    if (!url && !value.error && !hasLayers) return [];
+    const error = value.error
+      ? JSON.stringify(value.error)
+      : protocol === "ideogram" && !url && value.is_image_safe === false
+        ? c("imageFiltered")
+        : undefined;
+    if (!url && !error && !hasLayers) return [];
     const layers = protocol === "runware" ? array(object(value.outputs).layers) : [];
     const metadata = Object.fromEntries(
       [
@@ -124,7 +130,7 @@ export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
         remoteId: string(value.imageUUID),
         url,
         mediaType: mime,
-        error: value.error ? JSON.stringify(value.error) : undefined,
+        error,
         metadata,
         ...(hasLayers
           ? { layerSources: [layerSource(value, true), ...layers.map((layer) => layerSource(layer))] }

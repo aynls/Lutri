@@ -23,7 +23,7 @@ import { resolveParameterAssets, storeParameterAssets, parameterAssetIds } from 
 import { sanitizeDiagnostic } from "../providers/diagnostics";
 import { deletingTaskIds } from "./taskLocks";
 import { submittedPrompt } from "../providers/submittedPrompt";
-import { orderedCreationDraft, validateCreation } from "../models/creation";
+import { editTargetId, orderedCreationDraft, validateCreation } from "../models/creation";
 import { resolveOutputs, type OutputOptions } from "./outputs";
 import { validateLayerSources } from "../providers/layers";
 
@@ -477,6 +477,8 @@ async function runTask(id: string, initial = false) {
       );
       const references = available.filter((item) => item.exists).map((item) => item.reference);
       const missingIds = new Set(available.filter((item) => !item.exists).map((item) => item.reference.id));
+      const sourceId = editTargetId(task.draft, combination);
+      if (sourceId && missingIds.has(sourceId)) throw new Error(c("chooseEditTarget"));
       const executionDraft = {
         ...task.draft,
         parameters: (await resolveParameterAssets(task.draft.parameters)) as Parameters,
@@ -499,6 +501,7 @@ async function runTask(id: string, initial = false) {
         draft: prepared.draft,
         prompt: compiledPrompt,
         images: prepared.images,
+        imageDimensions: prepared.imageDimensions,
         mask: prepared.mask,
         taskId: task.id,
         configuration: getState().preferences.providers[combination.provider] ?? {},

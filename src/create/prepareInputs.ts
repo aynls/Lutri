@@ -85,9 +85,11 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
   const policy = policyFor(draft, combination);
   const dimensions: { width: number; height: number }[] = [];
   const images: string[] = [];
+  let sourceDimensions: { width: number; height: number } | undefined;
   for (const original of originals) {
     const image = await bitmap(original);
     try {
+      sourceDimensions ??= { width: image.width, height: image.height };
       const { width, height } = preparedDimensions(image.width, image.height, draft, combination);
       dimensions.push({ width, height });
       const mime = original.slice(5, original.indexOf(";"));
@@ -114,16 +116,15 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
     if (draft.references[0]?.id !== draft.mask.referenceId) throw new Error(c("maskRemoved"));
     const original = await assetData(draft.mask.assetId);
     const image = await bitmap(original);
-    const source = await bitmap(originals[0]);
     try {
-      if (image.width !== source.width || image.height !== source.height) throw new Error(c("invalidDimensions"));
+      if (image.width !== sourceDimensions?.width || image.height !== sourceDimensions.height)
+        throw new Error(c("invalidDimensions"));
       const { width, height } = dimensions[0];
       mask = await prepareMask(encode(image, width, height, false), combination.mask);
       if (policy.maskBytes && bytes(mask) > policy.maskBytes)
         throw new Error(`${c("inputLimit")}: ${c("prepare")} mask`);
     } finally {
       image.close();
-      source.close();
     }
   }
   if (
@@ -131,5 +132,5 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
     images.reduce((total, data) => total + bytes(data), mask ? bytes(mask) : 0) > policy.totalBytes
   )
     throw new Error(c("inputLimit"));
-  return { draft, images, mask };
+  return { draft, images, imageDimensions: dimensions, mask };
 }

@@ -440,19 +440,20 @@ export default function App() {
       purpose: "reference" as const,
     };
     const references = [reference, ...(keep ? current.references.filter((ref) => ref.id !== reference.id) : [])];
-    if (references.length > referenceLimit(target, current)) {
-      onError(c("tooMany"));
-      return false;
-    }
     const retained = new Set(references.map((ref) => ref.id));
     const mask = current.mask?.referenceId === reference.id ? current.mask : undefined;
-    changeDraft({
+    const next = {
       ...current,
       ...(target.creationControl ? { creationMode: "edit" as const, editTargetId: reference.id } : {}),
       references,
       mask,
       regions: current.regions.filter((region) => !region.referenceId || retained.has(region.referenceId)),
-    });
+    };
+    if (references.length > referenceLimit(target, next)) {
+      onError(c("tooMany"));
+      return false;
+    }
+    changeDraft(next);
     if (current.mask && !mask) void message(c("maskRemoved"), { title: "Lutri", kind: "warning" });
     setEditing(undefined);
     setPage("creation");

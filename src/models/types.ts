@@ -90,6 +90,7 @@ export interface CompileContext {
   draft: GenerationDraft;
   prompt: string;
   images: string[];
+  imageDimensions?: ({ width: number; height: number } | undefined)[];
   mask?: string;
   taskId: string;
   configuration: ProviderConfiguration;
@@ -113,8 +114,8 @@ export interface ModelCombination {
   fields: FieldDefinition[];
   groups?: ParameterGroup[];
   primaryReference?: boolean;
-  /** Opt-in creation intent: prompt guidance, native style inputs, or Gemini context. */
-  creationControl?: "prompt" | "style" | "context";
+  /** Opt-in creation intent. Native routes use the prompt as written. */
+  creationControl?: "prompt" | "style" | "context" | "native";
   promptLimit?: { min?: number; max: number };
   inputPolicy?: InputPolicy | ((draft: GenerationDraft) => InputPolicy);
   Form: ComponentType<FormProps>;

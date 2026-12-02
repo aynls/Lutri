@@ -11,6 +11,7 @@
 | GPT Image 2.5 Flare / Sunburst、FLUX 3 Image / Klein、Nano Banana 2.1 / 2 Lite、Seedream 5 Pro / Flash / Lite、Qwen Image 3.0、Grok Imagine Image 2.0、MAI Image 2.5、Muse Image × fal | 有图走各自 edit 路径，提示词表达参考创作 |
 | Nano Banana 2 / Pro × fal | 基础生成路径，参考图依次放入 context 的 image 部分；编辑与 auto 保留原 edit 路径 |
 | Recraft V4.1 / Pro / Utility / Utility Pro × Recraft | generations 的 style_reference_urls；编辑走 imageToImage |
+| Ideogram 4.6 × Ideogram | 生成发送无图请求。常规编辑与精确编辑均使用选定原图，并将其放到参考图之前。 |
 
 提示词控制不是原生操作保证。生成模式不标记编辑对象，也不接受蒙版；编辑模式绑定原图 ID，发送时将原图移至第一位，统一重新编译提示词与区域引用。其他图片维持相对顺序。预览和实际提交共用编译器，历史保存模式、原图 ID 和最终提示词。
 
@@ -31,4 +32,4 @@ Ideogram 4.5 × Ideogram / Comfy 继续使用独立的 `edit_mode: generate | pr
 | Muse Image | [API 资料](Muse/Muse-Image.md) |
 | Recraft V4 | [API 资料](Recraft/Recraft-V4.md)、[OpenRouter](Recraft/Recraft-OpenRouter.md)、[Comfy Router](Recraft/Recraft-Comfy.md) |
 | Recraft V4.1 Flash V2 | [Recraft、OpenRouter、fal](Recraft/Recraft-V4.1-Flash-V2.md) |
-| Ideogram 4 | [API 资料](Ideogram/Ideogram-4.md) |
+| Ideogram 4 | [4.6 官方 API](Ideogram/Ideogram-4.6.md)、[4.0 / 4.5](Ideogram/Ideogram-4.md) |

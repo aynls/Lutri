@@ -25,7 +25,7 @@ export function creationPrompt(
   prompt: string,
   control?: ModelCombination["creationControl"],
 ): string {
-  if (!draft.references.length || creationMode(draft) === "auto") return prompt;
+  if (control === "native" || !draft.references.length || creationMode(draft) === "auto") return prompt;
   if (control === "style" && creationMode(draft) === "generate") return prompt;
   const instruction =
     creationMode(draft) === "generate"
@@ -79,9 +79,11 @@ export function withCreationControl(combination: ModelCombination): ModelCombina
       const errors = validateCreation(context.draft, combination);
       if (errors.length) throw new Error(errors.join("\n"));
       const draft = orderedCreationDraft(context.draft, combination);
-      const images = draft.references.map(
-        (reference) => context.images[context.draft.references.findIndex((ref) => ref.id === reference.id)],
+      const order = draft.references.map((reference) =>
+        context.draft.references.findIndex((ref) => ref.id === reference.id),
       );
+      const images = order.map((index) => context.images[index]);
+      const { imageDimensions } = context;
       const prompt = creationPrompt(draft, compilePrompt(draft, draft.references), combination.creationControl);
       if (combination.creationControl === "context" && creationMode(draft) === "generate") {
         const previous = (draft.parameters.context ?? []) as Json[];
@@ -95,10 +97,17 @@ export function withCreationControl(combination: ModelCombination): ModelCombina
             },
           },
           images: [],
+          imageDimensions: undefined,
           prompt,
         });
       }
-      return combination.compile({ ...context, draft, images, prompt });
+      return combination.compile({
+        ...context,
+        draft,
+        images,
+        imageDimensions: imageDimensions && order.map((index) => imageDimensions[index]),
+        prompt,
+      });
     },
   };
 }

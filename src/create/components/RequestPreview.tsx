@@ -24,14 +24,17 @@ export function RequestPreview({
     error = "";
   try {
     draft = orderedCreationDraft(draft, combination);
+    const imageDimensions = draft.references.map((reference) => {
+      const asset = getState().gallery.find((entry) => entry.asset.id === reference.assetId)?.asset;
+      return asset ? preparedDimensions(asset.width, asset.height, draft, combination) : undefined;
+    });
     const context = {
       draft,
       prompt: compilePrompt(draft, draft.references),
-      images: draft.references.map((reference, index) => {
-        const asset = getState().gallery.find((entry) => entry.asset.id === reference.assetId)?.asset;
-        const size = asset ? preparedDimensions(asset.width, asset.height, draft, combination) : undefined;
-        return `<image ${index + 1}${size ? ` · ${size.width} × ${size.height}` : ""}>`;
-      }),
+      images: imageDimensions.map(
+        (size, index) => `<image ${index + 1}${size ? ` · ${size.width} × ${size.height}` : ""}>`,
+      ),
+      imageDimensions,
       mask: draft.mask ? "<mask>" : undefined,
       taskId: "<task>",
       configuration,
