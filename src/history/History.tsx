@@ -19,7 +19,6 @@ import { providerNames } from "../models/shared";
 import { isTaskScheduled, retryTask, taskRetryAction } from "../services/generation";
 import { AssetImage } from "../gallery/AssetImage";
 import { useApplication } from "../services/store";
-import { parameterAssetIds } from "../services/parameterAssets";
 import { Dialog } from "../components/Dialog";
 import { RequestDetails } from "./RequestDetails";
 import { canDeleteHistory, deleteHistory } from "../services/history";
@@ -28,7 +27,7 @@ import { BatchUsage, TaskUsage } from "./TaskUsage";
 import { native } from "../services/native";
 import { b } from "../batch/messages";
 import { HistoryMode } from "./HistoryMode";
-import { taskUsesAsset, type RelatedHistoryScope } from "./related";
+import { taskMatchesQuery, taskUsesAsset, type RelatedHistoryScope } from "./related";
 
 const active = new Set(["queued", "submitting", "generating", "downloading"]);
 export function History({
@@ -99,8 +98,8 @@ export function History({
         .map((id) => taskMap.get(id))
         .filter((task): task is GenerationTask => task !== undefined && !task.historyDeletedAt),
     }))
-    .filter(({ requests }) =>
-      requests.some((task) => {
+    .map(({ batch, requests }) => {
+      const matching = requests.filter((task) => {
         if (related) return taskUsesAsset(task, related.assetId);
         const combination = combinationById(task.draft.combinationId);
         return (
@@ -114,22 +113,18 @@ export function History({
                     task.status,
                   )
                 : task.status === status)) &&
-          (!query ||
-            displayPrompt(task.draft).toLowerCase().includes(query) ||
-            task.id.includes(query) ||
-            task.batchId.includes(query) ||
-            task.draft.references.some((reference) => reference.assetId.includes(query)) ||
-            task.draft.mask?.assetId.includes(query) ||
-            parameterAssetIds(task.draft.parameters).some((id) => id.includes(query)) ||
-            task.results.some((result) => result.assetId?.includes(query)))
+          taskMatchesQuery(task, query)
         );
-      }),
-    )
+      });
+      return { batch, requests, matching };
+    })
+    .filter(({ matching }) => matching.length)
     .sort((a, b) => b.batch.createdAt - a.batch.createdAt);
   const detail = expanded ? taskMap.get(expanded) : undefined;
   const pageCount = Math.max(1, Math.ceil(filtered.length / 20)),
     currentPage = Math.min(related ? relatedPage : page, pageCount);
-  const pageRequests = filtered.slice((currentPage - 1) * 20, currentPage * 20).flatMap(({ requests }) => requests);
+  const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20);
+  const pageRequests = shown.flatMap(({ matching }) => matching);
   const assetKey = JSON.stringify([
     ...new Set(
       pageRequests.flatMap((task) => [
@@ -149,7 +144,7 @@ export function History({
       current = false;
     };
   }, [assetKey, gallery]);
-  const visible = new Set(filtered.flatMap(({ requests }) => requests.map((task) => task.id)));
+  const visible = new Set(filtered.flatMap(({ matching }) => matching.map((task) => task.id)));
   const selection = selected.filter((id) => visible.has(id));
   const selectedDeletable = selection.filter((id) => {
     const task = taskMap.get(id);
@@ -296,7 +291,7 @@ export function History({
         )}
       </div>
       <div className="history-scroll">
-        {filtered.slice((currentPage - 1) * 20, currentPage * 20).map(({ batch, requests }) => (
+        {shown.map(({ batch, requests, matching }) => (
           <section className="history-batch" key={batch.id}>
             <header>
               <div className="history-batch-heading">
@@ -309,12 +304,13 @@ export function History({
                       0,
                     )}{" "}
                     {t("saved")}
+                    {matching.length !== requests.length && ` · ${t("matchingRequests")} ${matching.length}`}
                   </small>
                 </span>
               </div>
               <BatchUsage tasks={requests} />
             </header>
-            {requests.map((task) => {
+            {matching.map((task) => {
               const combination = combinationById(task.draft.combinationId);
               const busy = active.has(task.status) || isTaskScheduled(task.id);
               const retryAction = taskRetryAction(task);

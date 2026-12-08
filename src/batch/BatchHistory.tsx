@@ -27,9 +27,8 @@ import {
   resumeCloudBatch,
   retryCloudSubmission,
 } from "./service";
-import { parameterAssetIds } from "../services/parameterAssets";
 import { HistoryMode } from "../history/HistoryMode";
-import { taskUsesAsset, type RelatedHistoryScope } from "../history/related";
+import { taskMatchesQuery, taskUsesAsset, type RelatedHistoryScope } from "../history/related";
 
 export function BatchHistory({
   tab,
@@ -97,58 +96,72 @@ export function BatchHistory({
     ).entries(),
   ];
   const search = query.trim().toLowerCase();
-  const filtered = rows.filter(({ batch, requests, summary }) => {
-    if (related) return requests.some((task) => taskUsesAsset(task, related.assetId));
-    if (since && batch.createdAt < new Date(`${since}T00:00:00`).getTime()) return false;
-    if (until && batch.createdAt > new Date(`${until}T23:59:59.999`).getTime()) return false;
-    if (status !== "all") {
-      if (
-        status === "active" &&
-        !["prepared", "uploading", "submitting", "queued", "running", "retrieving", "cancelling"].includes(summary)
-      )
-        return false;
-      if (
-        status === "error" &&
-        ![
-          "partial",
-          "partial-submission",
-          "failed",
-          "submission-failed",
-          "submission-unknown",
-          "retrieval-failed",
-          "expired",
-        ].includes(summary)
-      )
-        return false;
-      if (!["active", "error"].includes(status) && summary !== status) return false;
-    }
-    return requests.some((task) => {
-      const combination = combinationById(task.draft.combinationId);
-      return (
-        (model === "all" || model === combination.model) &&
-        (provider === "all" || provider === combination.provider) &&
-        (!search ||
-          displayPrompt(task.draft).toLowerCase().includes(search) ||
-          batch.id.includes(search) ||
-          task.id.includes(search) ||
-          task.draft.references.some((ref) => ref.assetId.includes(search)) ||
-          task.draft.mask?.assetId.includes(search) ||
-          parameterAssetIds(task.draft.parameters).some((id) => id.includes(search)) ||
-          task.results.some((result) => result.assetId?.includes(search)))
-      );
-    });
-  });
+  const filtered = rows
+    .filter(({ batch, summary }) => {
+      if (related) return true;
+      if (since && batch.createdAt < new Date(`${since}T00:00:00`).getTime()) return false;
+      if (until && batch.createdAt > new Date(`${until}T23:59:59.999`).getTime()) return false;
+      if (status !== "all") {
+        if (
+          status === "active" &&
+          !["prepared", "uploading", "submitting", "queued", "running", "retrieving", "cancelling"].includes(summary)
+        )
+          return false;
+        if (
+          status === "error" &&
+          ![
+            "partial",
+            "partial-submission",
+            "failed",
+            "submission-failed",
+            "submission-unknown",
+            "retrieval-failed",
+            "expired",
+          ].includes(summary)
+        )
+          return false;
+        if (!["active", "error"].includes(status) && summary !== status) return false;
+      }
+      return true;
+    })
+    .map((row) => ({
+      ...row,
+      matching: row.requests.filter((task) => {
+        if (related) return taskUsesAsset(task, related.assetId);
+        const combination = combinationById(task.draft.combinationId);
+        return (
+          (model === "all" || model === combination.model) &&
+          (provider === "all" || provider === combination.provider) &&
+          taskMatchesQuery(task, search)
+        );
+      }),
+    }))
+    .filter(({ matching }) => matching.length);
   const pages = Math.max(1, Math.ceil(filtered.length / 20));
   const currentPage = Math.min(related ? relatedPage : page, pages);
-  const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20);
+  const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20).map((row) => {
+    const matches = new Set(row.matching.map((task) => task.id));
+    const counts = new Map<string, number>();
+    const childrenByItem = new Map<string, { task: GenerationTask; number: number }[]>();
+    for (const task of row.requests) {
+      const itemId = task.draftItemId;
+      if (!itemId) continue;
+      const number = (counts.get(itemId) ?? 0) + 1;
+      counts.set(itemId, number);
+      if (!matches.has(task.id)) continue;
+      const children = childrenByItem.get(itemId) ?? [];
+      children.push({ task, number });
+      childrenByItem.set(itemId, children);
+    }
+    return { ...row, childrenByItem };
+  });
   const ids = [
     ...new Set(
-      shown.flatMap(({ batch, requests }) =>
-        batch.cloud!.items.flatMap((item) =>
-          requests
-            .filter((task) => task.draftItemId === item.id)
-            .slice(0, visibleCounts[item.id] ?? 20)
-            .flatMap((task) => task.results.flatMap((result) => (result.assetId ? [result.assetId] : []))),
+      shown.flatMap(({ childrenByItem }) =>
+        [...childrenByItem].flatMap(([id, children]) =>
+          children
+            .slice(0, visibleCounts[id] ?? 20)
+            .flatMap(({ task }) => task.results.flatMap((result) => (result.assetId ? [result.assetId] : []))),
         ),
       ),
     ),
@@ -262,7 +275,7 @@ export function BatchHistory({
             <p>{b("emptyHistory")}</p>
           </div>
         )}
-        {shown.map(({ batch, requests, summary }) => {
+        {shown.map(({ batch, requests, matching, summary, childrenByItem }) => {
           const groups = batch.cloud!.groups;
           const canRefresh = canRefreshCloudBatch(batch, requests);
           const canResubmit = groups.some((group) => group.status === "submission-failed");
@@ -273,7 +286,7 @@ export function BatchHistory({
           const processed = groups.every((group) => group.processed !== undefined)
             ? groups.reduce((sum, group) => sum + group.processed!, 0)
             : undefined;
-          const images = requests.flatMap((task) =>
+          const images = matching.flatMap((task) =>
             task.results.flatMap((result) => (result.assetId ? [result.assetId] : [])),
           );
           return (
@@ -285,6 +298,7 @@ export function BatchHistory({
                     <small>
                       {batch.cloud!.items.length} {b("items")} · {requests.length} {b("requests")} · {saved}{" "}
                       {t("saved")}
+                      {matching.length !== requests.length && ` · ${t("matchingRequests")} ${matching.length}`}
                     </small>
                   </span>
                 </div>
@@ -318,8 +332,9 @@ export function BatchHistory({
                 </div>
               )}
               {batch.cloud!.items.map((item, index) => {
+                const children = childrenByItem.get(item.id);
+                if (!children?.length) return null;
                 const combination = combinationById(item.draft.combinationId);
-                const children = requests.filter((task) => task.draftItemId === item.id);
                 const count = visibleCounts[item.id] ?? 20;
                 return (
                   <div className="cloud-item" key={item.id}>
@@ -336,12 +351,12 @@ export function BatchHistory({
                       </button>
                     </div>
                     <p className="batch-item-prompt cloud-item-prompt">{displayPrompt(item.draft)}</p>
-                    {children.slice(0, count).map((task, taskIndex) => (
+                    {children.slice(0, count).map(({ task, number }) => (
                       <div className="history-task" key={task.id}>
                         <div className="history-info">
                           <div className="history-task-heading">
                             <span className="muted">
-                              {t("request")} {taskIndex + 1}
+                              {t("request")} {number}
                             </span>
                             {task.status !== "completed" && (
                               <span className={`status-badge status-${task.status}`}>{t(task.status)}</span>
