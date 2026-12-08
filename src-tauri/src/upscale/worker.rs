@@ -128,11 +128,7 @@ fn decode_oriented(input: &Path) -> Result<DynamicImage, String> {
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
     reader.no_limits();
-    let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
-    let orientation = decoder.orientation().map_err(|e| e.to_string())?;
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
-    image.apply_orientation(orientation);
-    Ok(image)
+    crate::assets::decode_oriented(reader)
 }
 
 /// Header-only dimensions as viewers display them: the decoder size after the

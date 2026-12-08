@@ -1,8 +1,19 @@
 use crate::storage::Store;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{metadata::Orientation, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
+use image::{metadata::Orientation, DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::{
+    io::{BufRead, Cursor, Seek},
+    path::Path,
+};
+
+pub(crate) fn decode_oriented(reader: ImageReader<impl BufRead + Seek>) -> Result<DynamicImage, String> {
+    let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+    let orientation = decoder.orientation().map_err(|e| e.to_string())?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
 
 /// Called before session editors or pending writes can hold additional mask references.
 pub fn purge_orphan_masks(library: &Path, db: &rusqlite::Connection) -> Result<(), String> {
@@ -107,7 +118,7 @@ fn save_image_with_id(
     }
     let (decoded, extension, media_type) = match image::guess_format(bytes) {
         Ok(format) => (
-            image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?,
+            decode_oriented(ImageReader::with_format(Cursor::new(bytes), format))?,
             format.extensions_str()[0],
             format.to_mime_type(),
         ),

@@ -471,7 +471,8 @@ fn decode_image(path: &Path) -> Result<image::DynamicImage, String> {
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
     {
-        return image::open(path).map_err(|e| e.to_string());
+        let reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
+        return assets::decode_oriented(reader);
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let mut options = resvg::usvg::Options::default();
@@ -576,6 +577,7 @@ fn library_maintain_inner(store: &Store, action: String) -> Result<Value, String
             Ok(path) => path,
             Err(_) => continue,
         };
+        let mut dimensions = None;
         if bytes.is_none() {
             missing.push(id.clone());
             entry["availability"] = json!("missing");
@@ -589,6 +591,7 @@ fn library_maintain_inner(store: &Store, action: String) -> Result<Value, String
                         .thumbnail(480, 480)
                         .save_with_format(&paths.thumbnail, image::ImageFormat::Png)
                         .map_err(|e| e.to_string())?;
+                    dimensions = Some((image.width(), image.height()));
                     repaired += 1;
                 }
             }
@@ -598,8 +601,17 @@ fn library_maintain_inner(store: &Store, action: String) -> Result<Value, String
             .lock()
             .map_err(|e| e.to_string())?
             .execute(
-                "UPDATE records SET body=json_set(body,'$.availability',?3,'$.bytes',?4) WHERE collection=?1 AND id=?2",
-                rusqlite::params![collection, id, entry["availability"].as_str(), entry["bytes"].as_u64()],
+                "UPDATE records SET body=json_set(body,'$.availability',?3,'$.bytes',?4,
+                    '$.asset.width',COALESCE(?5,json_extract(body,'$.asset.width')),
+                    '$.asset.height',COALESCE(?6,json_extract(body,'$.asset.height'))) WHERE collection=?1 AND id=?2",
+                rusqlite::params![
+                    collection,
+                    id,
+                    entry["availability"].as_str(),
+                    entry["bytes"].as_u64(),
+                    dimensions.map(|(width, _)| width),
+                    dimensions.map(|(_, height)| height)
+                ],
             )
             .map_err(|e| e.to_string())?;
     }
