@@ -1,6 +1,6 @@
 import { Select } from "../components/Select";
 import { OutputControls } from "../components/OutputControls";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cancelUpscale, runUpscale } from "./queue";
 import { settingsText } from "../settings/messages";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -99,7 +99,10 @@ export function Upscale({
   const [noise, setNoise] = useState<Noise>("no-denoise");
   const [scale, setScale] = useState(4),
     [tile, setTile] = useState(128);
-  const { preferences } = useApplication();
+  const { preferences, gallery } = useApplication();
+  const galleryById = useMemo(() => new Map(gallery.map((entry) => [entry.asset.id, entry])), [gallery]);
+  const currentInput = (entry: GalleryEntry) => galleryById.get(entry.asset.id) ?? entry;
+  const currentResult = (job: Job) => (job.assetId ? galleryById.get(job.assetId) : undefined);
   const autoSave = preferences.outputs?.upscaleAuto ?? false;
   const destination = autoSave ? (preferences.outputs?.directory ?? "") : "";
   const missingDestination = autoSave && !destination.trim();
@@ -652,7 +655,11 @@ export function Upscale({
                     >
                       <img
                         loading="lazy"
-                        src={imageUrl(job.thumbnailPath ?? job.input.thumbnailPath)}
+                        src={imageUrl(
+                          currentResult(job)?.thumbnailPath ??
+                            job.thumbnailPath ??
+                            currentInput(job.input).thumbnailPath,
+                        )}
                         alt={job.path ? jobDescription(job) : t("upscaleOriginal")}
                         width={job.input.asset.width}
                         height={job.input.asset.height}
@@ -684,7 +691,11 @@ export function Upscale({
                 >
                   <XIcon />
                 </button>
-                <PathPreview key={input.asset.id} before={input.path} beforeLabel={t("upscaleOriginal")} />
+                <PathPreview
+                  key={input.asset.id}
+                  before={currentInput(input).path}
+                  beforeLabel={t("upscaleOriginal")}
+                />
                 <span className="upscale-input-label">
                   {t("upscaleOriginal")} · {input.asset.width} × {input.asset.height}
                 </span>
@@ -731,7 +742,13 @@ export function Upscale({
                     aria-label={`${t("compare")} · ${jobDescription(job)}`}
                     onClick={() => openView(job.id)}
                   >
-                    <img loading="lazy" src={imageUrl(job.thumbnailPath!)} alt="" width={64} height={64} />
+                    <img
+                      loading="lazy"
+                      src={imageUrl(currentResult(job)?.thumbnailPath ?? job.thumbnailPath!)}
+                      alt=""
+                      width={64}
+                      height={64}
+                    />
                     <span>
                       <strong>{job.configuration?.modelName}</strong>
                       <small>
@@ -780,8 +797,8 @@ export function Upscale({
             assetId: job.path ? job.assetId : job.input.asset.id,
             previewAssetId: job.input.asset.id,
             preview: {
-              before: job.input.path,
-              after: job.path,
+              before: currentInput(job.input).path,
+              after: currentResult(job)?.path ?? job.path,
               beforeLabel: t("upscaleOriginal"),
               afterLabel: t("upscaleProcessed"),
             },
