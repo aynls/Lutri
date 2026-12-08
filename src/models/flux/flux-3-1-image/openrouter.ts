@@ -2,8 +2,8 @@ import { aspect, fluxRatios, format, resolution } from "../../fields";
 import { openRouter, take } from "../../requests";
 import { validateFields, values } from "../../shared";
 import type { ModelCombination } from "../../types";
-import { safety } from "../shared";
 import {
+  bflSafety,
   defaults,
   groundingField,
   maskSupport,
@@ -21,7 +21,7 @@ const fields = [
   modeField("quality", "low", "high"),
   format("output_format", ["jpeg", "png"]),
   groundingField(),
-  safety(7),
+  bflSafety(),
   versionField(),
 ];
 

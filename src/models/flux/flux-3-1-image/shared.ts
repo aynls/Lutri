@@ -23,6 +23,7 @@ export const nativeResolutions = [
   "uhd",
 ];
 export const standardResolutions = ["1K", "1.5K", "2K", "2.5K", "3.5K", "4K"];
+export const bflSafety = () => safety(6);
 
 export const modeField = (key = "mode", fast = "fast", quality = "quality") => ({
   ...select(key, ["Mode", "生成模式", "生成モード"], [fast, quality]),
@@ -61,7 +62,7 @@ export const nativeFrame = () => {
 export const nativeSettings = () => [
   modeField(),
   groundingField(),
-  safety(7),
+  bflSafety(),
   format("output_format", ["jpeg", "png"]),
   versionField(),
   user(),
