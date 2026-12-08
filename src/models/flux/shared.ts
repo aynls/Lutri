@@ -43,3 +43,25 @@ export function promptWithRegions(context: CompileContext): string {
 }
 
 export const nativeResolutions = ["768sq", "1k", "1.5k", "2k", "4k"];
+
+export function falBoundingBoxes({ draft }: CompileContext) {
+  const box = (rectangle: number[]) => ({
+    x_min: rectangle[1] / 1000,
+    y_min: rectangle[0] / 1000,
+    x_max: rectangle[3] / 1000,
+    y_max: rectangle[2] / 1000,
+  });
+  return draft.regions.map((region) => ({
+    label: region.id,
+    description: region.description,
+    ...(region.referenceId
+      ? {
+          source_image_index: draft.references.findIndex((reference) => reference.id === region.referenceId),
+          ...(region.source ? { source_box: box(region.source) } : {}),
+          ...(region.target ? { target_box: box(region.target) } : {}),
+        }
+      : region.target
+        ? { box: box(region.target) }
+        : {}),
+  }));
+}

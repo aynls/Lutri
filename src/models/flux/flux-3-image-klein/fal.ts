@@ -3,6 +3,7 @@ import { adv, count, format, seed, text, toggle } from "../../fields";
 import { dimensionErrors, request, validateFields, values } from "../../shared";
 import { imageSize } from "../../requests";
 import type { FieldDefinition, ModelCombination } from "../../types";
+import { falBoundingBoxes } from "../shared";
 
 const fields: FieldDefinition[] = [
   text("image_size", ["Image size", "图片尺寸", "画像サイズ"]),
@@ -49,28 +50,7 @@ export const combination: ModelCombination = {
     const p = values(fields, context.draft);
     const images = context.images;
     imageSize(p);
-    const box = (rectangle: number[]) => ({
-      x_min: rectangle[1] / 1000,
-      y_min: rectangle[0] / 1000,
-      x_max: rectangle[3] / 1000,
-      y_max: rectangle[2] / 1000,
-    });
-    if (context.draft.regions.length)
-      p.bounding_boxes = context.draft.regions.map((region) => ({
-        label: region.id,
-        description: region.description,
-        ...(region.referenceId
-          ? {
-              source_image_index: context.draft.references.findIndex(
-                (reference) => reference.id === region.referenceId,
-              ),
-              ...(region.source ? { source_box: box(region.source) } : {}),
-              ...(region.target ? { target_box: box(region.target) } : {}),
-            }
-          : region.target
-            ? { box: box(region.target) }
-            : {}),
-      }));
+    if (context.draft.regions.length) p.bounding_boxes = falBoundingBoxes(context);
     return request(
       "fal",
       `https://queue.fal.run/blackforestlabs/flux-3/klein/${images.length ? "edit-image" : "text-to-image"}`,
