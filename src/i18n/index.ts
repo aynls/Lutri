@@ -104,6 +104,11 @@ const messages = {
     "蒙版尺寸须与参考图一致。",
     "マスクのサイズを参照画像と合わせてください。",
   ],
+  maskAspectRatioError: [
+    "Mask aspect ratio must match the reference image.",
+    "蒙版宽高比须与参考图一致。",
+    "マスクのアスペクト比を参照画像と合わせてください。",
+  ],
   resizePanel: ["Resize panel", "调整面板宽度", "パネル幅を変更"],
   copied: ["Copied", "已复制", "コピー済み"],
   copyPrompt: ["Copy prompt", "复制提示词", "プロンプトをコピー"],

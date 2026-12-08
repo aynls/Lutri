@@ -18,6 +18,8 @@ import { Dialog } from "../../components/Dialog";
 import { useEditHistory } from "../../components/useEditHistory";
 import { useCanvasViewport } from "../../components/canvas/useCanvasViewport";
 import { rectFromDrag, type Rect, type View } from "../../components/canvas/geometry";
+import { combinationById } from "../../models";
+import { maskDimensionError } from "../../services/masks";
 
 type Tool = "brush" | "erase" | "rectangle" | "pan";
 type Gesture =
@@ -65,6 +67,7 @@ export function MaskEditor({
           key={entry.asset.id}
           entry={entry}
           dimensions={dimensions}
+          aspectRatioTolerance={combinationById(draft.combinationId).maskAspectRatioTolerance}
           mask={
             draft.mask?.referenceId === reference.id
               ? masks.find((entry) => entry.asset.id === draft.mask?.assetId)
@@ -89,6 +92,7 @@ export function MaskEditor({
 function MaskWorkspace({
   entry,
   dimensions,
+  aspectRatioTolerance,
   mask,
   onApply,
   onClose,
@@ -96,6 +100,7 @@ function MaskWorkspace({
 }: {
   entry: GalleryEntry;
   dimensions: ImageDimensions;
+  aspectRatioTolerance?: number;
   mask?: StoredImage;
   onApply: (dataUrl: string) => Promise<void>;
   onClose: () => void;
@@ -139,6 +144,7 @@ function MaskWorkspace({
     overlay.current!.width = width;
     overlay.current!.height = height;
     const context = raster.current.getContext("2d")!;
+    context.imageSmoothingEnabled = false;
     context.fillStyle = "black";
     context.fillRect(0, 0, width, height);
     const load = async () => {
@@ -147,8 +153,13 @@ function MaskWorkspace({
         image.src = await assetData(mask.asset.id);
         await image.decode();
         if (disposed) return;
-        if (image.naturalWidth !== width || image.naturalHeight !== height) onError(new Error(t("maskSizeError")));
-        else context.drawImage(image, 0, 0);
+        const issue = maskDimensionError(
+          { width: image.naturalWidth, height: image.naturalHeight },
+          { width, height },
+          aspectRatioTolerance,
+        );
+        if (issue) onError(new Error(issue));
+        else context.drawImage(image, 0, 0, width, height);
       }
       if (!disposed) history.reset(raster.current.toDataURL("image/png"));
     };
@@ -156,7 +167,7 @@ function MaskWorkspace({
     return () => {
       disposed = true;
     };
-  }, [entry.asset.id, mask?.asset.id]);
+  }, [entry.asset.id, mask?.asset.id, width, height, aspectRatioTolerance]);
   useEffect(() => {
     if (!history.value) return;
     let disposed = false;
@@ -256,11 +267,22 @@ function MaskWorkspace({
       } finally {
         URL.revokeObjectURL(url);
       }
-      if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error(t("maskSizeError"));
-      const context = raster.current.getContext("2d")!;
-      context.clearRect(0, 0, width, height);
+      const issue = maskDimensionError(
+        { width: image.naturalWidth, height: image.naturalHeight },
+        dimensions,
+        aspectRatioTolerance,
+      );
+      if (issue) throw new Error(issue);
+      const needsResize = image.naturalWidth !== width || image.naturalHeight !== height;
+      const canvas = needsResize ? document.createElement("canvas") : raster.current;
+      if (needsResize) {
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+      }
+      const context = canvas.getContext("2d")!;
+      context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0);
-      const pixels = context.getImageData(0, 0, width, height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       let alphaMask = false;
       for (let index = 3; index < pixels.data.length; index += 4)
         if (pixels.data[index] < 255) {
@@ -275,6 +297,7 @@ function MaskWorkspace({
         pixels.data[index + 3] = 255;
       }
       context.putImageData(pixels, 0, 0);
+      if (needsResize) raster.current.getContext("2d")!.drawImage(canvas, 0, 0, width, height);
       commit();
     } finally {
       setReady(true);

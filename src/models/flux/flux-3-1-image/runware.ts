@@ -30,6 +30,7 @@ const fields = [
 export const combination: ModelCombination = {
   ...defaults,
   ...maskSupport,
+  maskAspectRatioTolerance: 0.03,
   id: `${model}:runware`,
   provider: "runware",
   protocol: "runware",

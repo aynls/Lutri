@@ -89,6 +89,7 @@ export const defaults = {
 
 export const maskSupport = {
   mask: "white",
+  maskAspectRatioTolerance: 0,
   referenceLimit: (draft: GenerationDraft) => (draft.mask ? 9 : 10),
 } satisfies Partial<ModelCombination>;
 

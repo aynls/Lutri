@@ -1,4 +1,15 @@
+import { t } from "../i18n";
 import type { InputPolicy } from "../models/types";
+import type { ImageDimensions } from "./native";
+
+export function maskDimensionError(mask: ImageDimensions, source: ImageDimensions, tolerance?: number) {
+  if (tolerance === undefined)
+    return mask.width === source.width && mask.height === source.height ? undefined : t("maskSizeError");
+
+  const target = source.width * mask.height;
+  if (Math.abs(mask.width * source.height - target) <= tolerance * target) return undefined;
+  return tolerance ? `${t("maskAspectRatioError")} (±${tolerance * 100}%)` : t("maskAspectRatioError");
+}
 
 export function prepareMask(
   canvas: HTMLCanvasElement,

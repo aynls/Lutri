@@ -1,7 +1,7 @@
 import type { GenerationDraft } from "../domain/types";
 import type { ModelCombination } from "../models/types";
 import { assetData, assetInputData } from "../services/native";
-import { prepareMask } from "../services/masks";
+import { maskDimensionError, prepareMask } from "../services/masks";
 import { c } from "./messages";
 import { orderedCreationDraft } from "../models/creation";
 
@@ -120,8 +120,9 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
     const original = await assetData(draft.mask.assetId);
     const image = await bitmap(original);
     try {
-      if (image.width !== sourceDimensions?.width || image.height !== sourceDimensions.height)
-        throw new Error(c("invalidDimensions"));
+      if (!sourceDimensions) throw new Error(c("invalidDimensions"));
+      const issue = maskDimensionError(image, sourceDimensions, combination.maskAspectRatioTolerance);
+      if (issue) throw new Error(issue);
       const { width, height } = dimensions[0];
       mask = prepareMask(renderBitmap(image, width, height, false), combination.mask, policy.validateMask);
       if (policy.maskBytes && bytes(mask) > policy.maskBytes)

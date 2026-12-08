@@ -124,6 +124,8 @@ export interface ModelCombination {
   referenceLimit?: (draft: GenerationDraft) => number;
   layerDecomposition?: { maxLayers: number };
   mask?: "alpha" | "white" | "black";
+  /** Relative aspect-ratio tolerance for masks. Omit to require identical pixel dimensions. */
+  maskAspectRatioTolerance?: number;
   regions?: "prompt" | "bfl" | "runware" | "fal" | "seedream";
   /** Provider-documented region cap; combinations without one fall back to `defaultMaxRegions`. */
   maxRegions?: number;
