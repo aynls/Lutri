@@ -348,9 +348,14 @@ export async function downloadResults(task: GenerationTask) {
 const needsResubmission = (task: GenerationTask) =>
   task.status === "submission-failed" || (task.status === "submission-unknown" && !task.recovery);
 
-export function retryTask(id: string): Promise<void> {
+export function taskRetryAction(task: GenerationTask): "submit" | "retrieve" {
+  return !task.cloudGroupId && needsResubmission(task) ? "submit" : "retrieve";
+}
+
+export function retryTask(id: string, action: ReturnType<typeof taskRetryAction>): Promise<void> {
   const task = getState().tasks.find((entry) => entry.id === id);
-  return execute(id, task && !task.cloudGroupId && needsResubmission(task) ? "submit" : "retrieve");
+  if (!task || taskRetryAction(task) !== action) return Promise.resolve();
+  return execute(id, action);
 }
 
 /** Deduplicate tasks and respect provider cooldowns without limiting concurrency. */

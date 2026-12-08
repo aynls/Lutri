@@ -18,7 +18,7 @@ import { AssetImage } from "../gallery/AssetImage";
 import { BoardAction } from "../gallery/BoardAction";
 import { outputFrame } from "./components/regionGeometry";
 import { favorite } from "../gallery/actions";
-import { isTaskScheduled, retryTask } from "../services/generation";
+import { isTaskScheduled, retryTask, taskRetryAction } from "../services/generation";
 import { changeFeed, removeFeed, useApplication } from "../services/store";
 import { c } from "./messages";
 import { useRequestMasonry } from "./useRequestMasonry";
@@ -193,11 +193,10 @@ export function Feed({
                           {!busy && task.status !== "completed" && task.status !== "cancelled" && (
                             <button
                               className="result-retry"
-                              title={t("retry")}
-                              onClick={() => attempt(() => retryTask(task.id))}
+                              onClick={() => attempt(() => retryTask(task.id, taskRetryAction(task)))}
                             >
                               <ArrowClockwiseIcon />
-                              {t("retry")}
+                              {t(taskRetryAction(task) === "submit" ? "resubmit" : "retry")}
                             </button>
                           )}
                           {(result?.error || task.error) && <p className="card-error">{result?.error ?? task.error}</p>}

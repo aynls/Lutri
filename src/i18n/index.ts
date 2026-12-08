@@ -212,6 +212,7 @@ const messages = {
   autoSave: ["Auto save as", "自动另存为", "自動で別名保存"],
   saveDirectoryRequired: ["Choose a save folder", "请选择另存为目录", "保存先フォルダーを選択してください"],
   retry: ["Resume task", "继续获取结果", "結果を再取得"],
+  resubmit: ["Resubmit", "重新提交", "再送信"],
   restore: ["Restore parameters", "恢复参数", "設定を復元"],
   requestCount: ["Requests", "请求次数", "リクエスト数"],
   model: ["Model", "模型", "モデル"],

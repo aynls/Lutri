@@ -16,7 +16,7 @@ import { ModelIcon } from "../components/ModelIcon";
 import { t } from "../i18n";
 import { combinationById } from "../models";
 import { providerNames } from "../models/shared";
-import { isTaskScheduled, retryTask } from "../services/generation";
+import { isTaskScheduled, retryTask, taskRetryAction } from "../services/generation";
 import { AssetImage } from "../gallery/AssetImage";
 import { useApplication } from "../services/store";
 import { parameterAssetIds } from "../services/parameterAssets";
@@ -317,6 +317,8 @@ export function History({
             {requests.map((task) => {
               const combination = combinationById(task.draft.combinationId);
               const busy = active.has(task.status) || isTaskScheduled(task.id);
+              const retryAction = taskRetryAction(task);
+              const retryLabel = t(retryAction === "submit" ? "resubmit" : "retry");
               const resultIds = task.results.flatMap((result) => {
                 const entry = result.assetId ? assets.get(result.assetId) : undefined;
                 return entry && entry.availability !== "missing" ? [entry.asset.id] : [];
@@ -369,9 +371,9 @@ export function History({
                         </button>
                         {!busy && !["completed", "cancelled"].includes(task.status) && (
                           <button
-                            title={t("retry")}
-                            aria-label={t("retry")}
-                            onClick={() => void retryTask(task.id).catch(onError)}
+                            title={retryLabel}
+                            aria-label={retryLabel}
+                            onClick={() => void retryTask(task.id, retryAction).catch(onError)}
                           >
                             <PlayIcon size={15} />
                           </button>
