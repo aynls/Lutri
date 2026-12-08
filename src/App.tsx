@@ -384,14 +384,20 @@ export default function App() {
       await saveDraft(target);
       return;
     }
+    const currentRegionKind = combinationById(current.combinationId).regions;
+    const keepRegions =
+      !!currentRegionKind && !!next.regions && (currentRegionKind === "seedream") === (next.regions === "seedream");
     if (
-      ((current.mask && !next.mask) || (current.regions.length && !next.regions)) &&
+      ((current.mask && !next.mask) || (current.regions.length && !keepRegions)) &&
       !(await confirm(c("switchWarning"), { title: "Lutri", kind: "warning" }))
     )
       return;
     scrollPositions.current.set(current.combinationId, creationScroll.current?.scrollTop ?? 0);
     drafts.current.set(current.combinationId, structuredClone(current));
     const previous = drafts.current.get(next.id) ?? initialDraft(next);
+    const removedReferences = new Set(
+      previous.references.filter((ref) => !current.references.some((item) => item.id === ref.id)).map((ref) => ref.id),
+    );
     changeDraft({
       ...previous,
       prompt: current.prompt,
@@ -399,9 +405,9 @@ export default function App() {
       requestCount: current.requestCount,
       inputPreparation: current.inputPreparation,
       regions: next.regions
-        ? previous.regions.filter(
-            (region) => !region.referenceId || current.references.some((ref) => ref.id === region.referenceId),
-          )
+        ? keepRegions
+          ? current.regions
+          : regionsWithoutReferences(previous.regions, removedReferences)
         : [],
       mask: next.mask ? current.mask : undefined,
     });
