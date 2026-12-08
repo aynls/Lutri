@@ -276,7 +276,7 @@ export function Gallery({
     if (await deleteImage(entry)) setSelected((previous) => previous.filter((id) => id !== entry.asset.id));
   };
   const importImages = async () => {
-    const imported = await chooseImages(stagedImports);
+    const imported = await chooseImages(onError, stagedImports);
     if (picker && imported.length) onPick ? onPick(imported.slice(0, limit)) : onReference(imported[0]);
     else if (imported.length) await keepImported(imported);
   };

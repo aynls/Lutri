@@ -284,7 +284,7 @@ export default function App() {
       const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
       if (!files.length) return;
       event.preventDefault();
-      void importFiles(files, writers || page === "creation")
+      void importFiles(files, onError, writers || page === "creation")
         .then(receiveImages)
         .catch(onError);
     };
@@ -300,7 +300,7 @@ export default function App() {
         if (payload.type === "leave") setDragging(false);
         if (payload.type === "drop") {
           setDragging(false);
-          void importPaths(payload.paths, writers || page === "creation")
+          void importPaths(payload.paths, onError, writers || page === "creation")
             .then(receiveImages)
             .catch(onError);
         }
@@ -425,7 +425,7 @@ export default function App() {
       return;
     }
     if (source === "files") {
-      await addReferences(await chooseImages(true));
+      await addReferences(await chooseImages(onError, true));
       return;
     }
     const entry = await native<GalleryEntry>("asset_paste", { staged: true });

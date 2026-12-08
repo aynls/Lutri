@@ -550,7 +550,7 @@ export function Upscale({
             </Select>
           </label>
           <div className="button-row">
-            <button disabled={busy} onClick={() => void chooseImages().then(add).catch(onError)}>
+            <button disabled={busy} onClick={() => void chooseImages(onError).then(add).catch(onError)}>
               <PlusIcon />
               {t("import")}
             </button>
@@ -695,7 +695,7 @@ export function Upscale({
                 <ArrowUpRightIcon size={40} weight="thin" />
                 <p>{t("dropImages")}</p>
                 <div className="button-row">
-                  <button disabled={busy} onClick={() => void chooseImages().then(add).catch(onError)}>
+                  <button disabled={busy} onClick={() => void chooseImages(onError).then(add).catch(onError)}>
                     {t("import")}
                   </button>
                   <button disabled={busy} onClick={() => setPicker(true)}>

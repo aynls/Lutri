@@ -124,7 +124,7 @@ export function Writers({
       return;
     }
     if (source === "files") {
-      await addReferences(await chooseImages(true));
+      await addReferences(await chooseImages(onError, true));
       return;
     }
     const entry = await native<GalleryEntry>("asset_paste", { staged: true });

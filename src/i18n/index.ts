@@ -159,6 +159,7 @@ const messages = {
   request: ["Request", "请求", "リクエスト"],
   dropImages: ["Drop images to import", "拖入图片以添加", "画像をドロップして追加"],
   chooseImages: ["Choose images", "选择图片", "画像を選択"],
+  imageImportFailed: ["Images failed to import", "图片导入失败", "画像のインポートに失敗"],
   noMatches: ["No matching images", "没有匹配的图片", "一致する画像はありません"],
   single: ["Single", "单图", "単一"],
   batch: ["Batch", "批处理", "一括処理"],

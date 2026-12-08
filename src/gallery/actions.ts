@@ -7,9 +7,9 @@ import { imageExtensions, importPaths } from "./imports";
 
 export const copyAssetImage = (id: string) => native<void>("asset_copy", { id });
 
-export async function chooseImages(staged = false): Promise<GalleryEntry[]> {
+export async function chooseImages(onError: (error: unknown) => void, staged = false): Promise<GalleryEntry[]> {
   const paths = await open({ multiple: true, filters: [{ name: "Images", extensions: imageExtensions }] });
-  return paths ? importPaths(paths, staged) : [];
+  return paths ? importPaths(paths, onError, staged) : [];
 }
 
 export async function favorite(entry: GalleryEntry) {
