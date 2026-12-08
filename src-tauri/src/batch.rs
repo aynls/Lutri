@@ -253,7 +253,7 @@ pub async fn batch_output_fetch(
 
 #[derive(Serialize)]
 pub struct OutputLine {
-    line: String,
+    line: Option<String>,
     offset: u64,
 }
 
@@ -261,10 +261,12 @@ pub struct OutputLine {
 pub fn batch_output_read(store: tauri::State<Store>, id: String, offset: u64) -> Result<OutputLine, String> {
     let mut file = std::fs::File::open(path(&store, &id)?).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    let count = BufReader::new(file).read_line(&mut line).map_err(|e| e.to_string())?;
+    let mut line = Vec::new();
+    let count = BufReader::new(file)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| e.to_string())?;
     Ok(OutputLine {
-        line,
+        line: String::from_utf8(line).ok(),
         offset: offset + count as u64,
     })
 }

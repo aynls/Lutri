@@ -87,6 +87,8 @@ const messages = {
     "対応するクラウドバッチが見つかりません。再送信はしていません。",
   ],
   noImages: ["The provider returned no images.", "供应商未返回图片。", "プロバイダーから画像が返されませんでした。"],
+  invalidResultRow: ["Invalid JSONL row", "JSONL 行无效", "無効な JSONL 行"],
+  skippedResultRows: ["Skipped result rows", "已跳过异常结果行", "スキップした結果行"],
   unknownRequest: [
     "Batch result has an unknown request ID.",
     "批处理结果包含无法匹配的请求。",

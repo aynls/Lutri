@@ -428,7 +428,7 @@ function remoteSnapshot(group: CloudBatchGroup, response: Json) {
 async function consumeResult(group: CloudBatchGroup, taskIds: Set<string>, raw: Json) {
   const row = object(raw);
   const id = string(group.provider === "openai" ? row.custom_id : row.key);
-  if (!id || !taskIds.has(id)) throw new Error(b("unknownRequest"));
+  if (!id || !taskIds.has(id)) return b("unknownRequest");
   const task = getState().tasks.find((entry) => entry.id === id);
   if (!task || task.historyDeletedAt || task.status === "completed") return;
   const response = object(row.response);
@@ -444,8 +444,13 @@ async function consumeResult(group: CloudBatchGroup, taskIds: Set<string>, raw: 
     return;
   }
   const body = group.provider === "openai" ? response.body : row.response;
-  if (!body) throw new Error(b("incomplete"));
-  const images = imageResults(group.provider === "openai" ? "images" : "gemini", body);
+  if (!body) return b("incomplete");
+  let images;
+  try {
+    images = imageResults(group.provider === "openai" ? "images" : "gemini", body);
+  } catch (error) {
+    return sanitizeDiagnostic(error);
+  }
   if (!images.length) {
     await saveTask({ ...task, status: "failed", error: b("noImages"), awaitingResults: false });
     return;
@@ -455,23 +460,51 @@ async function consumeResult(group: CloudBatchGroup, taskIds: Set<string>, raw: 
 
 async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: CloudBatchStatus) {
   const taskIds = new Set(group.taskIds);
+  let badRows = 0;
+  let firstIssue: string | undefined;
+  const invalidFiles = new Set<string>();
   await patchGroup(batchId, group.id, { status: "retrieving", error: undefined });
   for (const [index, fileId] of (group.outputFileIds ?? []).entries()) {
     const id = `${group.id}-output-${index}`;
     await native("batch_output_fetch", { id, provider: group.provider, fileId });
     let offset = 0;
+    let row = 0;
     for (;;) {
-      const next = await native<{ line: string; offset: number }>("batch_output_read", { id, offset });
+      const next = await native<{ line: string | null; offset: number }>("batch_output_read", { id, offset });
       if (next.offset === offset) break;
       offset = next.offset;
-      if (next.line.trim()) await consumeResult(group, taskIds, JSON.parse(next.line) as Json);
+      row++;
+      if (next.line !== null && !next.line.trim()) continue;
+      let value: Json | undefined;
+      if (next.line !== null) {
+        try {
+          value = JSON.parse(next.line) as Json;
+        } catch {
+          // Continue from the next physical line of the file.
+        }
+      }
+      const issue = value === undefined ? b("invalidResultRow") : await consumeResult(group, taskIds, value);
+      if (issue) {
+        badRows++;
+        firstIssue ??= `${fileId} #${row} · ${issue}`;
+        invalidFiles.add(id);
+      }
     }
   }
+  const diagnostic = badRows ? `${b("skippedResultRows")} · ${badRows}\n${firstIssue}` : undefined;
+  let incomplete = false;
   const tasks = getState().tasks.filter((task) => taskIds.has(task.id));
   for (const task of tasks) {
     if (task.results.some((result) => !result.assetId && result.url)) await downloadResults(structuredClone(task));
-    else if (["queued", "generating", "submitting", "submission-unknown", "retrieval-failed"].includes(task.status)) {
-      if (finish === "completed") throw new Error(b("incomplete"));
+    else if (
+      ["queued", "generating", "submitting", "submission-unknown", "retrieval-failed", "downloading"].includes(
+        task.status,
+      )
+    ) {
+      if (finish === "completed") {
+        incomplete = true;
+        continue;
+      }
       await saveTask({
         ...task,
         status: finish === "cancelled" ? "cancelled" : "failed",
@@ -480,7 +513,11 @@ async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: Cl
       });
     }
   }
-  await patchGroup(batchId, group.id, { status: finish, error: undefined });
+  if (incomplete) {
+    if (invalidFiles.size) await native("batch_files_remove", { ids: [...invalidFiles] });
+    throw new Error(diagnostic ? `${b("incomplete")}\n${diagnostic}` : b("incomplete"));
+  }
+  await patchGroup(batchId, group.id, { status: finish, error: diagnostic });
   if (
     getState()
       .tasks.filter((task) => taskIds.has(task.id))
