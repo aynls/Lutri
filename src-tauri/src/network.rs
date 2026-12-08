@@ -3,8 +3,9 @@ use futures_util::StreamExt;
 use reqwest::header::CONTENT_TYPE;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Mutex};
 use tauri::ipc::Channel;
+use tokio::sync::watch;
 
 mod recraft;
 
@@ -261,4 +262,47 @@ pub async fn http_stream(app: tauri::AppHandle, request: HttpRequest, channel: C
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[derive(Default)]
+pub struct WriterStreams(Mutex<HashMap<String, watch::Sender<()>>>);
+
+#[tauri::command]
+pub fn writer_stream_open(streams: tauri::State<WriterStreams>) -> Result<String, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let (lifetime, _) = watch::channel(());
+    streams
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(id.clone(), lifetime);
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn writer_stream_close(streams: tauri::State<WriterStreams>, id: String) -> Result<(), String> {
+    streams.0.lock().map_err(|error| error.to_string())?.remove(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn writer_stream(
+    app: tauri::AppHandle,
+    streams: tauri::State<'_, WriterStreams>,
+    id: String,
+    request: HttpRequest,
+    channel: Channel<Vec<u8>>,
+) -> Result<(), String> {
+    let mut lifetime = streams
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .get(&id)
+        .map(watch::Sender::subscribe)
+        .ok_or("cancelled")?;
+    tokio::select! {
+        biased;
+        _ = lifetime.changed() => Err("cancelled".into()),
+        result = http_stream(app, request, channel) => result,
+    }
 }

@@ -3,7 +3,12 @@ import { native } from "../services/native";
 import type { CompiledRequest } from "../models/types";
 import { array, object, string } from "../providers/transport";
 
-export async function streamChat(request: CompiledRequest, onDelta: (text: string, reasoning: string) => void) {
+export async function streamChat(
+  request: CompiledRequest,
+  onDelta: (text: string, reasoning: string) => void,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
   const channel = new Channel<number[]>(),
     decoder = new TextDecoder();
   let buffer = "",
@@ -32,6 +37,7 @@ export async function streamChat(request: CompiledRequest, onDelta: (text: strin
     }
   };
   channel.onmessage = (chunk) => {
+    if (signal.aborted) return;
     buffer += decoder.decode(new Uint8Array(chunk), { stream: true });
     let match;
     while ((match = /\r?\n\r?\n/.exec(buffer))) {
@@ -39,7 +45,18 @@ export async function streamChat(request: CompiledRequest, onDelta: (text: strin
       buffer = buffer.slice(match.index + match[0].length);
     }
   };
-  await native("http_stream", { request, channel });
+  const id = await native<string>("writer_stream_open");
+  const close = () => native("writer_stream_close", { id });
+  const abort = () => void close().catch(console.error);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    await native("writer_stream", { id, request, channel });
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener("abort", abort);
+    await close().catch(console.error);
+  }
   buffer += decoder.decode();
   if (buffer.trim()) process(buffer);
   if (failure) throw new Error(failure);

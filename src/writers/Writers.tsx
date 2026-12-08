@@ -7,6 +7,7 @@ import {
   XIcon,
   GearSixIcon,
   NotePencilIcon,
+  StopIcon,
 } from "@phosphor-icons/react";
 import type { GenerationDraft, GalleryEntry } from "../domain/types";
 import { label, localize, t } from "../i18n";
@@ -37,6 +38,7 @@ interface Output {
   reasoning: string;
   effort: string;
   busy: boolean;
+  cancelled?: boolean;
   error?: string;
 }
 export function Writers({
@@ -67,6 +69,7 @@ export function Writers({
     [selected, setSelected] = useState(""),
     [efforts, setEfforts] = useState<Record<string, string>>({}),
     [outputs, setOutputs] = useState<Output[]>([]);
+  const running = useRef(new Map<string, AbortController>());
   useEffect(
     () =>
       retainAssets([
@@ -201,6 +204,9 @@ export function Writers({
       ]).catch(onError);
   }, [queue, selected, efforts, loaded, onError]);
   const run = async (writer: Writer, effort: string, id: string = crypto.randomUUID()) => {
+    if (running.current.has(id)) return;
+    const controller = new AbortController();
+    running.current.set(id, controller);
     const snapshot = structuredClone(getState().draft);
     const release = retainAssets(snapshot.references.map((reference) => reference.assetId));
     setOutputs((current) => [
@@ -222,14 +228,17 @@ export function Writers({
           body: { model: writer.model, messages, stream: true, ...(effort ? { reasoning_effort: effort } : {}) },
         },
         (text, reasoning) => update({ text, reasoning }),
+        controller.signal,
       );
       update({ busy: false });
     } catch (error) {
-      update({ busy: false, error: String(error) });
+      update(controller.signal.aborted ? { busy: false, cancelled: true } : { busy: false, error: String(error) });
     } finally {
+      running.current.delete(id);
       release();
     }
   };
+  const writing = outputs.some((output) => output.busy);
   return (
     <section className="writer-workspace">
       <header className="writer-header">
@@ -465,7 +474,14 @@ export function Writers({
         <div className="writer-results-area">
           {outputs.length ? (
             <div className="writer-results-actions">
-              <button onClick={() => setOutputs([])}>{localize(label("Clear all", "全部清空", "すべて消去"))}</button>
+              {writing && (
+                <button onClick={() => running.current.forEach((controller) => controller.abort())}>
+                  {localize(label("Cancel all", "全部取消", "すべてキャンセル"))}
+                </button>
+              )}
+              <button disabled={writing} onClick={() => setOutputs([])}>
+                {localize(label("Clear all", "全部清空", "すべて消去"))}
+              </button>
             </div>
           ) : null}
           {!outputs.length && (
@@ -482,12 +498,23 @@ export function Writers({
                     <header>
                       <strong>{output.writer.name}</strong>
                       {output.busy ? <span className="spinner" /> : null}
-                      <button
-                        aria-label={localize(label("Remove", "移除", "削除"))}
-                        onClick={() => setOutputs((current) => current.filter((item) => item.id !== output.id))}
-                      >
-                        ×
-                      </button>
+                      {output.busy ? (
+                        <button
+                          aria-label={t("cancel")}
+                          title={t("cancel")}
+                          onClick={() => running.current.get(output.id)?.abort()}
+                        >
+                          <StopIcon aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <button
+                          aria-label={t("remove")}
+                          title={t("remove")}
+                          onClick={() => setOutputs((current) => current.filter((item) => item.id !== output.id))}
+                        >
+                          ×
+                        </button>
+                      )}
                     </header>
                     {output.reasoning ? (
                       <details>
@@ -506,7 +533,10 @@ export function Writers({
                         />
                       ) : null}
                     </div>
-                    {output.error ? <p className="error-text">{output.error}</p> : null}
+                    <div role="status">
+                      {output.cancelled && <small className="muted">{t("cancelled")}</small>}
+                      {output.error && <p className="error-text">{output.error}</p>}
+                    </div>
                     <footer>
                       <button
                         disabled={output.busy || !writers.some((writer) => writer.id === output.writer.id)}

@@ -996,6 +996,7 @@ img.asset-image.loaded {
 .writer-results-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   margin-bottom: 16px;
 }
 .writer-results {

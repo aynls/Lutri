@@ -26,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(clipboard::Clipboard::default());
+            app.manage(network::WriterStreams::default());
             app.manage(storage::Store::open(app.handle())?);
             for directory in ["assets", "thumbnails"] {
                 app.asset_protocol_scope()
@@ -79,6 +80,9 @@ pub fn run() {
             network::writer_discover_efforts,
             network::http_request,
             network::http_stream,
+            network::writer_stream_open,
+            network::writer_stream_close,
+            network::writer_stream,
             batch::batch_input_append,
             batch::batch_upload,
             batch::batch_output_fetch,
