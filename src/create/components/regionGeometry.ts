@@ -1,5 +1,6 @@
 import type { GalleryEntry, GenerationDraft, Rectangle, Region } from "../../domain/types";
 import type { Rect } from "../../components/canvas/geometry";
+import { videoFrames } from "../../models/flux/flux-3-1-image/videoFrames";
 
 export const regionColors = ["#c78a57", "#669baa", "#a38ac2", "#7ba17c", "#c47883", "#b3a258"];
 export const toPixels = (box: Rectangle, width: number, height: number): Rect => ({
@@ -32,11 +33,15 @@ export function outputFrame(draft: GenerationDraft, gallery: GalleryEntry[]) {
     return { width: Number(objectSize.width), height: Number(objectSize.height) };
   const size = String(p.size ?? p.image_size ?? "").match(/^(\d+)\s*[x×*]\s*(\d+)$/i);
   if (size && +size[1] && +size[2]) return { width: +size[1], height: +size[2] };
+  const resolution = String(p.resolution).toLowerCase();
+  const videoFrame = videoFrames.get(resolution);
+  if (videoFrame) {
+    const [width, height] = videoFrame;
+    return p.aspect_ratio === "9:16" ? { width: height, height: width } : { width, height };
+  }
   const ratio = String(p.aspect_ratio ?? "").match(/^(\d+):(\d+)$/);
   const edge =
-    ({ "768sq": 768, "1k": 1024, "1.5k": 1536, "2k": 2048, "4k": 4096 } as Record<string, number>)[
-      String(p.resolution).toLowerCase()
-    ] ?? 1024;
+    ({ "768sq": 768, "1k": 1024, "1.5k": 1536, "2k": 2048, "4k": 4096 } as Record<string, number>)[resolution] ?? 1024;
   if (ratio)
     return {
       width: Math.round(edge * Math.sqrt(+ratio[1] / +ratio[2])),

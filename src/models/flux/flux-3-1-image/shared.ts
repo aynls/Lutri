@@ -4,24 +4,11 @@ import { label, localize, t } from "../../../i18n";
 import { aspect, fluxRatios, format, height, select, width } from "../../fields";
 import type { CompileContext, ModelCombination, ParameterGroup } from "../../types";
 import { safety, user, version } from "../shared";
+import { videoFrames } from "./videoFrames";
 
 export const model = "flux-3-1-image";
 export const maxOutputPixels = 16_822_272;
-export const nativeResolutions = [
-  "1MP",
-  "2MP",
-  "4MP",
-  "8MP",
-  "12MP",
-  "16MP",
-  "1k",
-  "2k",
-  "4k",
-  "hd",
-  "fhd",
-  "qhd",
-  "uhd",
-];
+export const nativeResolutions = ["1MP", "2MP", "4MP", "8MP", "12MP", "16MP", "1k", "2k", "4k", ...videoFrames.keys()];
 export const standardResolutions = ["1K", "1.5K", "2K", "2.5K", "3.5K", "4K"];
 export const bflSafety = () => safety(6);
 
