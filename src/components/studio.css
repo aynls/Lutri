@@ -284,6 +284,10 @@ button[aria-pressed="true"] {
 .image-compare-viewport:active {
   cursor: grabbing;
 }
+.image-compare-viewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .image-compare-layer {
   position: absolute;
   inset: 0 auto auto 0;

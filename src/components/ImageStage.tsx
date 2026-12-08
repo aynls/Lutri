@@ -8,6 +8,13 @@ export interface PreviewImage {
   height: number;
 }
 
+const panDirections = new Map<string, [number, number]>([
+  ["ArrowLeft", [1, 0]],
+  ["ArrowRight", [-1, 0]],
+  ["ArrowUp", [0, 1]],
+  ["ArrowDown", [0, -1]],
+]);
+
 export function ImageStage({
   before,
   after,
@@ -150,6 +157,21 @@ export function ImageStage({
       <div
         ref={viewport}
         className="image-compare-viewport"
+        tabIndex={0}
+        role="region"
+        aria-label={t("imageViewport")}
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+        onKeyDown={(event) => {
+          if (event.currentTarget !== event.target || event.altKey || event.ctrlKey || event.metaKey) return;
+          const direction = panDirections.get(event.key);
+          if (!direction) return;
+          event.preventDefault();
+          const [dx, dy] = direction;
+          const step = event.shiftKey ? 128 : 48;
+          const { x, y, scale } = transform.current;
+          transform.current = { scale, x: x + dx * step, y: y + dy * step };
+          apply();
+        }}
         onDoubleClick={() => (fitMode.current ? zoom(1) : fit())}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
