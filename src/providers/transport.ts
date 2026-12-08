@@ -5,6 +5,7 @@ import { streamEvents } from "./events";
 import { sanitizeDiagnostic } from "./diagnostics";
 
 export class NetworkError extends Error {}
+export class ProviderTaskFailed extends Error {}
 
 export class HttpError extends Error {
   readonly providerStatus?: string;

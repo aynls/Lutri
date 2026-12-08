@@ -121,6 +121,7 @@ export function Feed({
             const prompt = displayPrompt(task.draft);
             const busy =
               isTaskScheduled(task.id) || ["queued", "submitting", "generating", "downloading"].includes(task.status);
+            const retryAction = taskRetryAction(task);
             return (
               <article className="request-group" key={id}>
                 <header className="request-heading">
@@ -190,13 +191,13 @@ export function Feed({
                       ) : (
                         <div className="result-placeholder">
                           {busy && result?.status !== "failed" ? <span className="spinner" /> : <ImageIcon size={28} />}
-                          {!busy && task.status !== "completed" && task.status !== "cancelled" && (
+                          {!busy && retryAction && (
                             <button
                               className="result-retry"
-                              onClick={() => attempt(() => retryTask(task.id, taskRetryAction(task)))}
+                              onClick={() => attempt(() => retryTask(task.id, retryAction))}
                             >
                               <ArrowClockwiseIcon />
-                              {t(taskRetryAction(task) === "submit" ? "resubmit" : "retry")}
+                              {t(retryAction === "submit" ? "resubmit" : "retry")}
                             </button>
                           )}
                           {(result?.error || task.error) && <p className="card-error">{result?.error ?? task.error}</p>}

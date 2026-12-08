@@ -369,7 +369,7 @@ export function History({
                         <button title={t("restore")} aria-label={t("restore")} onClick={() => onRestore(task.draft)}>
                           <ArrowCounterClockwiseIcon size={15} />
                         </button>
-                        {!busy && !["completed", "cancelled"].includes(task.status) && (
+                        {!busy && retryAction && (
                           <button
                             title={retryLabel}
                             aria-label={retryLabel}

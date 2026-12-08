@@ -35,7 +35,7 @@ function requireBatch(id: string) {
 }
 
 function resumable(task: GenerationTask) {
-  if (["completed", "cancelled"].includes(task.status)) return false;
+  if (["completed", "cancelled", "failed"].includes(task.status)) return false;
   if (task.cloudGroupId) {
     const group = getState()
       .batches.find((batch) => batch.id === task.batchId)

@@ -1,7 +1,7 @@
 import type { Json, Recovery, Parameters } from "../domain/types";
 import { request } from "../models/shared";
 import type { CompiledRequest, ModelCombination } from "../models/types";
-import { HttpError, object, string } from "./transport";
+import { HttpError, object, ProviderTaskFailed, string } from "./transport";
 import { imageResults, responseMetadata, type RemoteImage } from "./results";
 import { runwareResponse } from "./runware";
 import { comfyKlingRequest, klingOfficialSubmission, klingTaskResult } from "./kling";
@@ -60,24 +60,28 @@ export async function queryGenerationResult(
     if (
       combination.protocol === "bfl" &&
       error instanceof HttpError &&
-      ["Error", "Failed", "Request Moderated", "Content Moderated", "Task not found"].includes(
-        error.providerStatus ?? "",
-      )
+      ["Error", "Failed", "Request Moderated", "Content Moderated"].includes(error.providerStatus ?? "")
     )
+      throw new ProviderTaskFailed(error.message);
+    if (combination.protocol === "bfl" && error instanceof HttpError && error.providerStatus === "Task not found")
       throw new Error(error.message);
     throw error;
   }
   const data = object(response);
   const status = string(data.status);
+  if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
+    throw new ProviderTaskFailed(JSON.stringify(response));
   if (combination.protocol === "bfl") {
     if (["Pending", "Reasoning", "Generating"].includes(status ?? "")) return { done: false, images: [] };
+    if (status === "Request Moderated" || status === "Content Moderated") throw new ProviderTaskFailed(status);
     if (status !== "Ready") throw new Error(status ?? JSON.stringify(response));
   }
   if (combination.protocol === "fal") {
     if (status === "IN_QUEUE" || status === "IN_PROGRESS") return { done: false, images: [] };
     const resultUrl = string(data.response_url) ?? recovery.resultUrl;
-    if (status !== "COMPLETED" || data.error || data.error_type || !resultUrl)
-      throw new Error(JSON.stringify(response));
+    if (status === "COMPLETED" && (data.error || data.error_type))
+      throw new ProviderTaskFailed(JSON.stringify(response));
+    if (status !== "COMPLETED" || !resultUrl) throw new Error(JSON.stringify(response));
     const query = request("fal", resultUrl, null);
     query.method = "GET";
     delete query.body;
@@ -87,8 +91,6 @@ export async function queryGenerationResult(
   if (combination.protocol === "kling")
     return klingTaskResult(response, combination.provider === "kling" ? recovery.remoteId : undefined);
   if (data.errors) throw new Error(JSON.stringify(data.errors));
-  if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
-    throw new Error(JSON.stringify(response));
   const images = imageResults(combination.protocol, response);
   if (!images.length && (combination.protocol === "bfl" || combination.protocol === "fal" || status === "completed"))
     throw new Error("The original task completed without an image.");

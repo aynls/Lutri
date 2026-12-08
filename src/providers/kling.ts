@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { request } from "../models/shared";
 import { resultMediaType } from "./media";
 import { responseMetadata, type RemoteImage } from "./results";
-import { array, object, string } from "./transport";
+import { array, object, ProviderTaskFailed, string } from "./transport";
 
 export const comfyKlingRequest = (url: string, body: Json) => ({
   ...request("comfy", url, body),
@@ -46,7 +46,7 @@ export function klingTaskResult(raw: Json, officialTaskId?: string) {
     : tasks[0];
   if (!task) throw new Error(t("providerTaskNotFound"));
   if (task.status === "submitted" || task.status === "processing") return { done: false, images: [] };
-  if (task.status === "failed") throw new Error(string(task.message) || t("failed"));
+  if (task.status === "failed") throw new ProviderTaskFailed(string(task.message) || t("failed"));
   if (task.status !== "succeeded") throw new Error(t("invalidProviderResponse"));
 
   const images = array(task.outputs).flatMap((entry): RemoteImage[] => {

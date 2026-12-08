@@ -12,7 +12,7 @@ import { compilePrompt } from "../domain/references";
 import { validateDraft } from "../models/validateDraft";
 import { combinationById } from "../models";
 import { maxRequestCount, values } from "../models/shared";
-import { HttpError, array, object, retryAfterTime, send } from "../providers/transport";
+import { HttpError, ProviderTaskFailed, array, object, retryAfterTime, send } from "../providers/transport";
 import { imageResults, responseMetadata, type RemoteImage } from "../providers/results";
 import { queryGenerationResult, recoveryFrom } from "../providers/recovery";
 import { newPollingWindow, pollUntilComplete, PollingTimeoutError } from "../providers/polling";
@@ -348,11 +348,13 @@ export async function downloadResults(task: GenerationTask) {
 const needsResubmission = (task: GenerationTask) =>
   task.status === "submission-failed" || (task.status === "submission-unknown" && !task.recovery);
 
-export function taskRetryAction(task: GenerationTask): "submit" | "retrieve" {
-  return !task.cloudGroupId && needsResubmission(task) ? "submit" : "retrieve";
+export function taskRetryAction(task: GenerationTask): "submit" | "retrieve" | undefined {
+  if (task.cloudGroupId) return;
+  if (needsResubmission(task)) return "submit";
+  if (["submission-unknown", "retrieval-failed", "download-failed"].includes(task.status)) return "retrieve";
 }
 
-export function retryTask(id: string, action: ReturnType<typeof taskRetryAction>): Promise<void> {
+export function retryTask(id: string, action: "submit" | "retrieve"): Promise<void> {
   const task = getState().tasks.find((entry) => entry.id === id);
   if (!task || taskRetryAction(task) !== action) return Promise.resolve();
   return execute(id, action);
@@ -366,7 +368,7 @@ export function execute(id: string, action: TaskExecution = "retrieve"): Promise
   const task = getState().tasks.find((entry) => entry.id === id);
   if (task?.cloudGroupId)
     return import("../batch/service").then(({ resumeCloudBatch }) => resumeCloudBatch(task.batchId));
-  if (!task || task.status === "cancelled" || task.status === "completed") return Promise.resolve();
+  if (!task || ["cancelled", "completed", "failed"].includes(task.status)) return Promise.resolve();
   if (task.historyDeletedAt && !getState().feed.some((slot) => slot.taskId === id)) return Promise.resolve();
   // Submitting requires the initial queue or an explicit desktop retry.
   if (task.status === "queued" && action !== "submit") return Promise.resolve();
@@ -628,7 +630,14 @@ async function runTask(id: string, action: TaskExecution) {
   } catch (error) {
     if (getState().tasks.find((entry) => entry.id === id)?.status === "cancelled") return;
     if (error instanceof HttpError) task.httpStatus = error.status;
-    if (error instanceof PollingTimeoutError) task.status = "retrieval-failed";
+    if (error instanceof ProviderTaskFailed) {
+      task.awaitingResults = false;
+      task.status = task.results.some((result) => result.layerSources || (result.url && !result.assetId))
+        ? "download-failed"
+        : "failed";
+      delete task.recovery;
+      delete task.polling;
+    } else if (error instanceof PollingTimeoutError) task.status = "retrieval-failed";
     else if (action !== "submit" && saved.status === "submission-unknown" && !task.results.length)
       task.status = "submission-unknown";
     else if (!["submission-unknown", "submission-failed", "failed"].includes(task.status))
