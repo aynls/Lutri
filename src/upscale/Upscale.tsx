@@ -35,6 +35,7 @@ interface Configuration {
   scale: number;
   noise?: Noise;
   tileSize: number;
+  gpuIndex: number | null;
   destination: string;
 }
 interface Job {
@@ -107,6 +108,7 @@ export function Upscale({
   const destination = autoSave ? (preferences.outputs?.directory ?? "") : "";
   const missingDestination = autoSave && !destination.trim();
   const { input, single, results, jobs, batch, busy } = useSyncExternalStore(subscribe, snapshot);
+  const retryableSingle = !batch && single && ["cancelled", "failed"].includes(single.status) ? single : undefined;
   useEffect(
     () =>
       retainAssets([
@@ -218,6 +220,7 @@ export function Upscale({
       scale,
       noise: availableNoise.length ? noise : undefined,
       tileSize: tile,
+      gpuIndex: preferences.upscale?.gpuIndex ?? null,
       destination,
     };
   };
@@ -231,6 +234,7 @@ export function Upscale({
           modelId: options.modelId,
           scale: options.scale,
           tileSize: options.tileSize,
+          gpuIndex: options.gpuIndex,
           destination: options.destination || null,
         },
         (event) => {
@@ -319,10 +323,14 @@ export function Upscale({
     if (view && ids.includes(view)) setView(undefined);
   };
   const retry = async (job: Job) => {
-    if (workspace.busy || missingDestination || workspaceJobs().find((entry) => entry.id === job.id)?.deleting) return;
-    const next: Job = { ...makeJob(job.input), status: "queued", configuration: configuration() };
+    const latest = workspaceJobs().find((entry) => entry.id === job.id);
+    if (!latest?.configuration || latest.deleting || !["failed", "cancelled"].includes(latest.status)) return;
+    const next: Job = { ...makeJob(latest.input), status: "queued", configuration: latest.configuration };
     if (view === job.id) openView(next.id);
-    setJobs((current) => current.map((entry) => (entry.id === job.id ? next : entry)));
+    publish({
+      jobs: workspace.jobs.map((entry) => (entry.id === job.id ? next : entry)),
+      single: workspace.single?.id === job.id ? next : workspace.single,
+    });
     await track(next);
   };
   const exportJob = async (job: Job, retryExport = false) => {
@@ -486,9 +494,9 @@ export function Upscale({
         )}
         {(job.status === "cancelled" || job.status === "failed") && (
           <button
-            disabled={busy || !model || missingDestination || job.deleting}
-            title={t("retryUpscale")}
-            aria-label={t("retryUpscale")}
+            disabled={!job.configuration || job.deleting || pausing}
+            title={t("retryUpscaleOriginal")}
+            aria-label={t("retryUpscaleOriginal")}
             onClick={() => void retry(job).catch(onError)}
           >
             <ArrowCounterClockwiseIcon size={16} />
@@ -597,6 +605,12 @@ export function Upscale({
               </div>
             )}
             <OutputControls kind="upscaleAuto" disabled={busy} onError={onError} />
+            {retryableSingle && !busy && (
+              <button disabled={retryableSingle.deleting} onClick={() => void retry(retryableSingle).catch(onError)}>
+                <ArrowCounterClockwiseIcon aria-hidden="true" />
+                {t("retryUpscaleOriginal")}
+              </button>
+            )}
             {busy && !batch && single && ["queued", "generating"].includes(single.status) ? (
               <button onClick={() => void cancelUpscale(single.id).catch(onError)}>
                 <StopIcon aria-hidden="true" />
@@ -626,7 +640,7 @@ export function Upscale({
                 onClick={() => void run().catch(onError)}
               >
                 <PlayIcon weight="fill" />
-                {t(batch || !single ? "startUpscale" : single.status === "completed" ? "runAgain" : "retryUpscale")}
+                {t(retryableSingle ? "upscaleCurrentSettings" : batch || !single ? "startUpscale" : "runAgain")}
               </button>
             )}
           </div>
