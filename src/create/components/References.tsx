@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { ArrowUpIcon, ArrowDownIcon, ArrowLineUpIcon, PlusIcon, XIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import type { GalleryEntry, GenerationDraft } from "../../domain/types";
 import { removeReference } from "../../domain/references";
@@ -31,14 +32,25 @@ export function References({
   stableTarget?: boolean;
   onNotice: (message: string) => void;
 }) {
-  const move = (index: number, to: number) => {
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const move = async (index: number, to: number) => {
     const references = [...draft.references];
     const [reference] = references.splice(index, 1);
     references.splice(to, 0, reference);
     const invalidMask = !stableTarget && draft.mask && draft.mask.referenceId !== references[0]?.id;
+    if (invalidMask) {
+      const accepted = await confirm(c("reorderMaskConfirm"), {
+        kind: "warning",
+        title: t("mask"),
+        okLabel: t("remove"),
+        cancelLabel: t("cancel"),
+      });
+      if (!accepted || latestDraft.current !== draft) return;
+    }
     onChange({ ...draft, references, mask: invalidMask ? undefined : draft.mask });
-    if (invalidMask) onNotice(c("maskRemoved"));
   };
+  const moveReference = (from: number, to: number) => void move(from, to).catch((error) => onNotice(String(error)));
   return (
     <section className="references-section">
       <div className="section-heading">
@@ -124,7 +136,7 @@ export function References({
                     disabled={index === 0}
                     title={c("moveFirst")}
                     aria-label={c("moveFirst")}
-                    onClick={() => move(index, 0)}
+                    onClick={() => moveReference(index, 0)}
                   >
                     <ArrowLineUpIcon />
                   </button>
@@ -132,7 +144,7 @@ export function References({
                     disabled={index === 0}
                     title={c("moveUp")}
                     aria-label={c("moveUp")}
-                    onClick={() => move(index, index - 1)}
+                    onClick={() => moveReference(index, index - 1)}
                   >
                     <ArrowUpIcon />
                   </button>
@@ -140,11 +152,19 @@ export function References({
                     disabled={index === draft.references.length - 1}
                     title={c("moveDown")}
                     aria-label={c("moveDown")}
-                    onClick={() => move(index, index + 1)}
+                    onClick={() => moveReference(index, index + 1)}
                   >
                     <ArrowDownIcon />
                   </button>
-                  <button title={t("remove")} onClick={() => onChange(removeReference(draft, reference.id))}>
+                  <button
+                    title={t("remove")}
+                    onClick={() => {
+                      const next = removeReference(draft, reference.id);
+                      onChange(next);
+                      if (next.regions.length !== draft.regions.length || next.mask !== draft.mask)
+                        onNotice(c("referenceBindingsRemoved"));
+                    }}
+                  >
                     <XIcon />
                   </button>
                 </div>

@@ -29,7 +29,7 @@ import { CreationControl } from "./create/components/CreationControl";
 import { editTargetId } from "./models/creation";
 import type { ModelCombination } from "./models/types";
 import type { CreationMode, GalleryEntry, GenerationDraft } from "./domain/types";
-import { missingPromptReferences } from "./domain/references";
+import { missingPromptReferences, regionsWithoutReferences } from "./domain/references";
 import { t } from "./i18n";
 import { validateDraft } from "./models/validateDraft";
 import { combinationById } from "./models";
@@ -447,7 +447,10 @@ export default function App() {
       ...(target.creationControl ? { creationMode: "edit" as const, editTargetId: reference.id } : {}),
       references,
       mask,
-      regions: current.regions.filter((region) => !region.referenceId || retained.has(region.referenceId)),
+      regions: regionsWithoutReferences(
+        current.regions,
+        new Set(current.references.filter((ref) => !retained.has(ref.id)).map((ref) => ref.id)),
+      ),
     };
     if (references.length > referenceLimit(target, next)) {
       onError(c("tooMany"));
@@ -504,7 +507,7 @@ export default function App() {
     const maskMissing = draft.mask && !(await assetExists(draft.mask.assetId));
     await saveDraft({
       ...structuredClone(draft),
-      regions: draft.regions.filter((region) => !region.referenceId || !missing.has(region.referenceId)),
+      regions: regionsWithoutReferences(draft.regions, missing),
       mask: draft.mask && (missing.has(draft.mask.referenceId) || maskMissing) ? undefined : draft.mask,
     });
     setPage("creation");
@@ -559,7 +562,7 @@ export default function App() {
       const draft = {
         ...submittedDraft,
         references: submittedDraft.references.filter((ref) => !ids.has(ref.id)),
-        regions: submittedDraft.regions.filter((region) => !region.referenceId || !ids.has(region.referenceId)),
+        regions: regionsWithoutReferences(submittedDraft.regions, ids),
         mask:
           submittedDraft.mask && (ids.has(submittedDraft.mask.referenceId) || maskMissing)
             ? undefined

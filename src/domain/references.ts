@@ -1,4 +1,4 @@
-import type { GenerationDraft, ImageReference } from "./types";
+import type { GenerationDraft, ImageReference, Region } from "./types";
 
 const referenceToken = /\[\[ref:([^\]]+)\]\]/g;
 
@@ -34,7 +34,14 @@ export function removeReference(draft: GenerationDraft, id: string): GenerationD
   return {
     ...draft,
     references: draft.references.filter((reference) => reference.id !== id),
-    regions: draft.regions.filter((region) => region.referenceId !== id),
+    regions: regionsWithoutReferences(draft.regions, new Set([id])),
     mask: draft.mask?.referenceId === id ? undefined : draft.mask,
   };
+}
+
+export function regionsWithoutReferences(regions: Region[], removed: ReadonlySet<string>): Region[] {
+  return regions.filter(
+    ({ referenceId, targetReferenceId }) =>
+      !(referenceId && removed.has(referenceId)) && !(targetReferenceId && removed.has(targetReferenceId)),
+  );
 }

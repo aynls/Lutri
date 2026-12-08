@@ -203,16 +203,19 @@ export function LayoutEditor({
   };
   const sourceReference =
     draft.creationMode === "edit" ? draft.references.find((ref) => ref.id === draft.editTargetId) : draft.references[0];
-  const [background, setBackground] = useState(draft.creationMode === "generate" ? "" : (sourceReference?.id ?? "")),
+  const combination = combinationById(draft.combinationId);
+  const seedream = combination.regions === "seedream";
+  const defaultTarget = sourceReference?.id ?? draft.references[0]?.id;
+  const [background, setBackground] = useState(
+      seedream
+        ? (regions[0]?.targetReferenceId ?? defaultTarget ?? "")
+        : draft.creationMode === "generate"
+          ? ""
+          : (sourceReference?.id ?? ""),
+    ),
     [opacity, setOpacity] = useState(0.65),
     [error, setError] = useState("");
-  const first = gallery.find((entry) => entry.asset.id === sourceReference?.assetId);
-  const combination = combinationById(draft.combinationId);
   const limit = regionLimit(combination);
-  const frame =
-    combination.regions === "seedream" && first
-      ? { width: first.asset.width, height: first.asset.height }
-      : outputFrame(draft, gallery);
   const selected = regions.find((region) => region.id === selection),
     selectedIndex = regions.findIndex((region) => region.id === selection);
   const reference = draft.references.find((entry) => entry.id === selected?.referenceId);
@@ -220,6 +223,16 @@ export function LayoutEditor({
   const backgroundEntry = gallery.find(
     (entry) => entry.asset.id === draft.references.find((reference) => reference.id === background)?.assetId,
   );
+  const targetReference = seedream
+    ? draft.references.find((ref) => ref.id === (selected?.targetReferenceId ?? defaultTarget))
+    : undefined;
+  const targetEntry = gallery.find((entry) => entry.asset.id === targetReference?.assetId);
+  const frame = (seedream ? (backgroundEntry?.asset ?? targetEntry?.asset) : undefined) ?? outputFrame(draft, gallery);
+  const selectRegion = (id?: string) => {
+    setSelection(id);
+    if (seedream && id)
+      setBackground(regions.find((region) => region.id === id)?.targetReferenceId ?? defaultTarget ?? "");
+  };
   const update = (id: string, change: Partial<Region>) =>
     history.change((current) => current.map((region) => (region.id === id ? { ...region, ...change } : region)));
   const newId = () => {
@@ -229,7 +242,13 @@ export function LayoutEditor({
   };
   const add = (target: Rectangle = [250, 250, 750, 750]) => {
     if (regions.length >= limit) return;
-    const region: Region = { id: newId(), description: "", target, operation: "place" };
+    const region: Region = {
+      id: newId(),
+      description: "",
+      target,
+      operation: "place",
+      targetReferenceId: seedream ? background || defaultTarget : undefined,
+    };
     history.change([...regions, region]);
     setSelection(region.id);
   };
@@ -253,14 +272,27 @@ export function LayoutEditor({
     if (!selected) return;
     const box = selected.target ?? selected.source ?? [250, 250, 750, 750];
     if (kind === "place")
-      update(selected.id, { operation: kind, referenceId: undefined, source: undefined, target: box });
+      update(selected.id, {
+        operation: kind,
+        referenceId: undefined,
+        source: undefined,
+        target: box,
+        targetReferenceId: seedream ? (selected.targetReferenceId ?? (background || defaultTarget)) : undefined,
+      });
     else {
       const source = selected.source ?? box;
+      if (seedream && kind === "anchor") setBackground(selected.referenceId ?? defaultTarget ?? "");
       update(selected.id, {
         operation: kind,
         referenceId: selected.referenceId ?? sourceReference?.id,
         source,
         target: kind === "remove" ? undefined : kind === "anchor" ? source : box,
+        targetReferenceId:
+          !seedream || kind === "remove"
+            ? undefined
+            : kind === "anchor"
+              ? (selected.referenceId ?? defaultTarget)
+              : (selected.targetReferenceId ?? (background || defaultTarget)),
       });
     }
   };
@@ -340,7 +372,7 @@ export function LayoutEditor({
                   key={region.id}
                   className={selected?.id === region.id ? "selected" : ""}
                   onClick={() => {
-                    setSelection(region.id);
+                    selectRegion(region.id);
                     setError("");
                   }}
                 >
@@ -477,10 +509,11 @@ export function LayoutEditor({
                 {selected.target && (
                   <section>
                     <h3>{t("target")}</h3>
+                    {seedream && targetReference && <small>{targetReference.name}</small>}
                     <RectFields
                       value={selected.target}
-                      width={frame.width}
-                      height={frame.height}
+                      width={targetEntry?.asset.width ?? frame.width}
+                      height={targetEntry?.asset.height ?? frame.height}
                       onChange={(target) => changeRectangle(selected.id, target)}
                     />
                   </section>
@@ -492,10 +525,16 @@ export function LayoutEditor({
                       <Select
                         value={selected.referenceId ?? ""}
                         onValueChange={(nextValue) => {
+                          if (seedream && operation(selected) === "anchor") setBackground(nextValue);
                           update(selected.id, {
                             referenceId: nextValue,
                             source: [0, 0, 1000, 1000],
-                            ...(operation(selected) === "anchor" ? { target: [0, 0, 1000, 1000] as Rectangle } : {}),
+                            ...(operation(selected) === "anchor"
+                              ? {
+                                  target: [0, 0, 1000, 1000] as Rectangle,
+                                  ...(seedream ? { targetReferenceId: nextValue } : {}),
+                                }
+                              : {}),
                           });
                         }}
                       >
@@ -565,6 +604,7 @@ export function LayoutEditor({
             opacity={opacity}
             boxes={regions.flatMap((region, index) => {
               const value = region.target;
+              if (seedream && (region.targetReferenceId ?? defaultTarget) !== (background || defaultTarget)) return [];
               return value ? [{ id: region.id, value, color: regionColors[index % regionColors.length] }] : [];
             })}
             selected={selected?.id}

@@ -64,11 +64,12 @@ export const creationSchema = z.strictObject({
         referenceId: identifier.optional(),
         source: rectangle.optional(),
         target: rectangle.optional(),
+        targetReferenceId: identifier.optional(),
       }),
     )
     .optional()
     .describe(
-      "Model-dependent regions. Source rectangles require referenceId; each region needs target or source plus referenceId.",
+      "Model-dependent regions. Source rectangles require referenceId. Seedream targets can use targetReferenceId to select the target image.",
     ),
   mask: z
     .strictObject({ assetId: identifier, referenceId: identifier })

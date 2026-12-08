@@ -48,6 +48,10 @@ export function validateDraft(draft: GenerationDraft, maxRequests: number, targe
     if (!/^[A-Za-z0-9_]+$/.test(region.id) || ids.has(region.id)) errors.push(t("regionNameError"));
     ids.add(region.id);
     if (region.referenceId && !references.has(region.referenceId)) errors.push(`${t("missing")}: ${region.id}`);
+    if (region.targetReferenceId && !references.has(region.targetReferenceId))
+      errors.push(`${t("missing")}: ${region.id}`);
+    if (region.targetReferenceId && (combination.regions !== "seedream" || !region.target))
+      errors.push(`${t("target")}: ${region.id}`);
     if (region.source && !region.referenceId) errors.push(`${t("source")}: ${region.id}`);
     if (!region.target && !(region.source && region.referenceId)) errors.push(`${t("target")}: ${region.id}`);
     for (const rectangle of [region.source, region.target]) {

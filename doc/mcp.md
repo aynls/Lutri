@@ -74,7 +74,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 提示词通过 `[[ref:REFERENCE_ID]]` 引用图片。编辑模式使用 `creationMode: "edit"` 并指定 `editTargetId`，该值是参考身份。支持创作模式的组合默认采用 `generate`；不支持该能力的组合应省略模式字段。
 
-区域包含 `id`、`description`，以及可选的 `operation`、`referenceId`、`source`、`target`。`operation` 为 `place`、`move`、`anchor` 或 `remove`。矩形格式为 `[top, left, bottom, right]`，坐标归一化为 0–1000，必须满足上小于下、左小于右。来源区域必须绑定参考身份；每个区域必须具有目标区域，或同时具有来源区域与参考身份。
+区域包含 `id`、`description`，以及可选的 `operation`、`referenceId`、`source`、`target`。`operation` 为 `place`、`move`、`anchor` 或 `remove`。矩形格式为 `[top, left, bottom, right]`，坐标归一化为 0–1000，必须满足上小于下、左小于右。来源区域必须绑定参考身份。每个区域必须具有目标区域，或同时具有来源区域与参考身份。支持 Seedream 区域的组合可用 `targetReferenceId` 将目标区域绑定到指定参考图。
 
 蒙版使用 `{ "assetId": "MASK_ASSET_ID", "referenceId": "REFERENCE_ID" }`。`validate_creation` 检查组合是否支持蒙版和区域，并检查数量限制和图片引用关系。`inputPreparation.maxEdge` 只缩放请求副本，不改写资产原图。
 

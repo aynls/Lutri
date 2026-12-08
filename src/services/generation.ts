@@ -8,7 +8,7 @@ import type {
 } from "../domain/types";
 import { c } from "../create/messages";
 import { t } from "../i18n";
-import { compilePrompt } from "../domain/references";
+import { compilePrompt, regionsWithoutReferences } from "../domain/references";
 import { validateDraft } from "../models/validateDraft";
 import { combinationById } from "../models";
 import { maxRequestCount, values } from "../models/shared";
@@ -524,7 +524,7 @@ async function runTask(id: string, action: TaskExecution) {
         ...task.draft,
         parameters: (await resolveParameterAssets(task.draft.parameters)) as Parameters,
         references,
-        regions: task.draft.regions.filter((region) => !region.referenceId || !missingIds.has(region.referenceId)),
+        regions: regionsWithoutReferences(task.draft.regions, missingIds),
         mask: task.draft.mask && missingIds.has(task.draft.mask.referenceId) ? undefined : task.draft.mask,
       };
       const creationErrors = validateCreation(executionDraft, combination);

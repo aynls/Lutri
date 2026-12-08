@@ -124,6 +124,16 @@ const messages = {
     "原主图的蒙版已移除。",
     "対象画像が先頭ではないためマスクを削除しました。",
   ),
+  reorderMaskConfirm: label(
+    "Remove the mask and change the first image?",
+    "移除蒙版并更换首图？",
+    "マスクを削除して先頭画像を変更しますか？",
+  ),
+  referenceBindingsRemoved: label(
+    "The image’s regions or mask were removed.",
+    "已移除该图片绑定的区域或蒙版。",
+    "画像に紐づく領域またはマスクを削除しました。",
+  ),
   switchWarning: label(
     "This combination does not support the current mask or regions. Remove them and switch?",
     "此组合不支持当前蒙版或区域，移除后切换？",

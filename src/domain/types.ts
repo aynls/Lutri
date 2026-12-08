@@ -61,6 +61,7 @@ export interface Region {
   referenceId?: string;
   source?: Rectangle;
   target?: Rectangle;
+  targetReferenceId?: string;
 }
 
 export interface MaskBinding {
