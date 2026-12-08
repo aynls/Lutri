@@ -1,6 +1,6 @@
 # FLUX
 
-Write prompts for FLUX 3 Image and FLUX 3 Image Klein. Apply the sections relevant to the user's task. These are writing instructions; headings, examples, and maintenance notes are not content to render.
+Write prompts for FLUX 3.1 Image, FLUX 3 Image, and FLUX 3 Image Klein. Apply the sections relevant to the user's task. These are writing instructions; headings, examples, and maintenance notes are not content to render.
 
 ## Describe the intended image
 

@@ -124,7 +124,7 @@ export interface ModelCombination {
   referenceLimit?: (draft: GenerationDraft) => number;
   layerDecomposition?: { maxLayers: number };
   mask?: "alpha" | "white" | "black";
-  regions?: "prompt" | "runware" | "fal" | "seedream";
+  regions?: "prompt" | "bfl" | "runware" | "fal" | "seedream";
   /** Provider-documented region cap; combinations without one fall back to `defaultMaxRegions`. */
   maxRegions?: number;
   fields: FieldDefinition[];

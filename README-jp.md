@@ -23,7 +23,7 @@ Lutri は、クリエイターのためのデスクトップ AI 画像生成ワ�
 
 | モデルシリーズ | 対応モデル |
 | --- | --- |
-| **FLUX** | FLUX 3 Image、FLUX 3 Image Klein |
+| **FLUX** | FLUX 3.1 Image、FLUX 3 Image、FLUX 3 Image Klein |
 | **GPT Image** | GPT Image 2.6 Flare、GPT Image 2.6 Sunburst、GPT Image 2.5 Flare、GPT Image 2.5 Sunburst |
 | **Nano Banana / Gemini** | Nano Banana 2.1、Nano Banana 2、Nano Banana 2 Lite、Nano Banana Pro |
 | **Seedream** | Seedream 5.5、Seedream 5 Pro、Seedream 5 Lite、Seedream 5 Flash |
