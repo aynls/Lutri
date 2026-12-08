@@ -212,6 +212,8 @@ export interface CloudBatchGroup {
   inputFileId?: string;
   outputFileIds?: string[];
   remoteState?: string;
+  lastCheckedAt?: number;
+  statusCheckError?: string;
   processed?: number;
   failed?: number;
   error?: string;

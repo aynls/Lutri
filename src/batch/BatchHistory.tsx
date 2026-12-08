@@ -13,7 +13,7 @@ import { Select } from "../components/Select";
 import { ModelIcon } from "../components/ModelIcon";
 import { AssetImage } from "../gallery/AssetImage";
 import { RequestDetails } from "../history/RequestDetails";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { combinationById } from "../models";
 import { providerNames } from "../models/shared";
 import { useApplication } from "../services/store";
@@ -184,6 +184,7 @@ export function BatchHistory({
   }, [assetKey, gallery]);
   const assets = new Map([...gallery, ...entries].map((entry) => [entry.asset.id, entry]));
   const detailTask = detail ? taskMap.get(detail) : undefined;
+  const statusTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
   return (
     <div className="history-workspace">
       <div className="content-toolbar history-toolbar">
@@ -281,6 +282,8 @@ export function BatchHistory({
           const canResubmit = groups.some((group) => group.status === "submission-failed");
           const busy = isCloudBusy(batch.id);
           const refreshLabel = ["retrieval-failed", "retrieving"].includes(summary) ? "resume" : "refreshStatus";
+          const lastCheckedAt = Math.max(0, ...groups.map((group) => group.lastCheckedAt ?? 0));
+          const checkFailed = groups.some((group) => group.statusCheckError);
           const failed = failedDrafts(batch, requests);
           const saved = requests.reduce((sum, task) => sum + task.results.filter((result) => result.assetId).length, 0);
           const processed = groups.every((group) => group.processed !== undefined)
@@ -309,7 +312,7 @@ export function BatchHistory({
                   </span>
                 )}
               </header>
-              {(canRefresh || canResubmit) && (
+              {(canRefresh || canResubmit || lastCheckedAt > 0) && (
                 <div className="cloud-batch-details">
                   {canRefresh && (
                     <button
@@ -329,6 +332,22 @@ export function BatchHistory({
                       {b("retrySubmission")}
                     </button>
                   )}
+                  <small className="muted" role="status">
+                    {checkFailed && (
+                      <span className="error-text">
+                        {b("statusCheckFailed")}
+                        {lastCheckedAt > 0 && " · "}
+                      </span>
+                    )}
+                    {lastCheckedAt > 0 ? (
+                      <>
+                        {b("lastChecked")}{" "}
+                        <time dateTime={new Date(lastCheckedAt).toISOString()}>{statusTime.format(lastCheckedAt)}</time>
+                      </>
+                    ) : !checkFailed && groups.some((group) => group.remoteId) ? (
+                      b("notChecked")
+                    ) : null}
+                  </small>
                 </div>
               )}
               {batch.cloud!.items.map((item, index) => {
@@ -430,6 +449,14 @@ export function BatchHistory({
                       {group.status !== "completed" && ` · ${b(group.status)}`}
                     </span>
                     <code>{group.remoteId ?? group.id}</code>
+                    {group.lastCheckedAt !== undefined && (
+                      <small className="muted">
+                        {b("lastChecked")} {statusTime.format(group.lastCheckedAt)}
+                      </small>
+                    )}
+                    {group.statusCheckError && group.statusCheckError !== group.error && (
+                      <p className="error-text">{group.statusCheckError}</p>
+                    )}
                     {group.error && <p className="error-text">{group.error}</p>}
                   </div>
                 ))}

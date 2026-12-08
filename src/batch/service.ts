@@ -530,15 +530,18 @@ async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: Cl
 
 async function checkGroup(batchId: string, group: CloudBatchGroup) {
   if (!group.remoteId) return;
-  const snapshot = remoteSnapshot(
-    group,
-    await queryStatus(
-      api(group, group.provider === "openai" ? `batches/${encodeURIComponent(group.remoteId)}` : group.remoteId),
-    ),
-  );
+  const response = await queryStatus(
+    api(group, group.provider === "openai" ? `batches/${encodeURIComponent(group.remoteId)}` : group.remoteId),
+  ).catch(async (error: unknown) => {
+    await patchGroup(batchId, group.id, { statusCheckError: sanitizeDiagnostic(error) });
+    throw error;
+  });
+  const snapshot = remoteSnapshot(group, response);
   await patchGroup(batchId, group.id, {
     ...snapshot,
     status: terminal.has(snapshot.status) ? "retrieving" : snapshot.status,
+    lastCheckedAt: Date.now(),
+    statusCheckError: undefined,
   });
   const current = { ...group, ...snapshot };
   if (terminal.has(snapshot.status)) await retrieveGroup(batchId, current, snapshot.status);
