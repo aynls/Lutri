@@ -680,6 +680,7 @@ export default function App() {
                 <ModelSelector
                   key={state.creation.mode}
                   available={isBatch ? batchCombinations : undefined}
+                  active={page === "creation"}
                   value={combination}
                   onChange={(next) => void switchModel(next).catch(onError)}
                 />

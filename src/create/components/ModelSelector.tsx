@@ -1,20 +1,24 @@
 import { Select } from "../../components/Select";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { combinations } from "../../models";
-import type { ModelCombination } from "../../models/types";
+import type { ModelCombination, ProviderId } from "../../models/types";
 import { providerNames } from "../../models/shared";
 import { Dialog } from "../../components/Dialog";
 import { ModelIcon } from "../../components/ModelIcon";
 import { t } from "../../i18n";
+import { native } from "../../services/native";
+import { settingsText } from "../../settings/messages";
 
 export function ModelSelector({
   value,
   onChange,
+  active,
   available = combinations,
 }: {
   value: ModelCombination;
   onChange: (next: ModelCombination) => void;
+  active: boolean;
   available?: ModelCombination[];
 }) {
   const models = [...new Map(available.map((entry) => [entry.model, entry])).values()];
@@ -22,6 +26,27 @@ export function ModelSelector({
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState("");
   const [family, setFamily] = useState("all");
+  const [credentials, setCredentials] = useState<Map<ProviderId, boolean | undefined>>();
+  useEffect(() => {
+    if (!active) {
+      setCredentials(undefined);
+      return;
+    }
+    if (!open) return;
+    let current = true;
+    const providers = [...new Set(available.map((entry) => entry.provider))];
+    void Promise.all(
+      providers.map(
+        async (provider) =>
+          [provider, await native<boolean>("credential_present", { provider }).catch(() => undefined)] as const,
+      ),
+    ).then((entries) => {
+      if (current) setCredentials(new Map(entries));
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, available, open]);
   const results = models.filter(
     (entry) =>
       (family === "all" || family === entry.family) &&
@@ -51,11 +76,12 @@ export function ModelSelector({
             .map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {providerNames[entry.provider]}
+                {credentials?.get(entry.provider) && ` · ${settingsText("configured")}`}
               </option>
             ))}
         </Select>
       </label>
-      {open && (
+      {open && active && (
         <Dialog title={t("model")} className="model-dialog" onClose={() => setOpen(false)}>
           <div className="search-input">
             <MagnifyingGlassIcon />
@@ -79,31 +105,40 @@ export function ModelSelector({
                 </button>
               ))}
             </nav>
-            <div className="model-options">
-              {results.map((entry) => (
-                <button
-                  key={entry.model}
-                  className={entry.model === value.model ? "selected" : ""}
-                  onClick={() => {
-                    onChange(
-                      available.find((next) => next.model === entry.model && next.provider === value.provider) ?? entry,
-                    );
-                    setOpen(false);
-                  }}
-                >
-                  <ModelIcon family={entry.family} size={24} />
-                  <span>
-                    <strong>{entry.label}</strong>
-                    <small>
-                      {available
-                        .filter((next) => next.model === entry.model)
-                        .map((next) => providerNames[next.provider])
-                        .join(" · ")}
-                    </small>
-                  </span>
-                  {entry.model === value.model && <CheckIcon />}
-                </button>
-              ))}
+            <div className="model-options" aria-busy={!credentials}>
+              {results.map((entry) => {
+                const options = available.filter((option) => option.model === entry.model);
+                const configured = options.filter((option) => credentials?.get(option.provider) === true);
+                const sameProvider = options.find((option) => option.provider === value.provider);
+                const preferred =
+                  configured.find((option) => option.provider === value.provider) ??
+                  configured[0] ??
+                  sameProvider ??
+                  entry;
+                return (
+                  <button
+                    key={entry.model}
+                    className={entry.model === value.model ? "selected" : ""}
+                    disabled={!credentials}
+                    onClick={() => {
+                      onChange(preferred);
+                      setOpen(false);
+                    }}
+                  >
+                    <ModelIcon family={entry.family} size={24} />
+                    <span>
+                      <strong>{entry.label}</strong>
+                      <small>
+                        {!!configured.length && `${settingsText("configured")} · `}
+                        {(configured.length ? configured : options)
+                          .map((option) => providerNames[option.provider])
+                          .join(" · ")}
+                      </small>
+                    </span>
+                    {entry.model === value.model && <CheckIcon />}
+                  </button>
+                );
+              })}
               {!results.length && <div className="empty-state">{t("noMatches")}</div>}
             </div>
           </div>
