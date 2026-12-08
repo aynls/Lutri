@@ -11,4 +11,6 @@ Lutri 向 `POST https://api.runware.ai/v1` 提交含 `imageInference` 的任务�
 | `resolution` 或 `width`、`height`                                 | 预设为 `auto`、`1K`、`1.5K`、`2K`、`2.5K`、`3.5K`、`4K`。宽高必须成对，跨度为 177–11600 像素，总面积为 250,000–16,822,272 像素，长短边比最多为 8。                        |
 | `numberResults`、`outputFormat`、`outputQuality`                  | 每次 1–20 张，输出为 `JPG`、`PNG` 或 `WEBP`，压缩质量为 20–99。                                                                                                           |
 
+采用分辨率档位时，首图宽高比须在 1:8 到 8:1 之间。省略 `resolution` 和精确宽高时，Runware 使用 `1K`，同样适用此限制。
+
 [Runware 模型 API](https://runware.ai/docs/models/bfl-flux-3-1-image)

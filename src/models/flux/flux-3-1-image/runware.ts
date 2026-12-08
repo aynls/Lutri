@@ -15,6 +15,7 @@ import {
   standardResolutions,
 } from "./shared";
 
+const maxAspectRatio = 8;
 const fields = [
   resolution([...standardResolutions, "auto"]),
   width(177, 11_600),
@@ -43,7 +44,7 @@ export const combination: ModelCombination = {
   validate: (draft) => {
     const p = values(fields, draft);
     const errors = [...validateFields(fields, draft), ...regionErrors(draft)];
-    errors.push(...dimensionErrors(p, 250_000, maxOutputPixels, 8));
+    errors.push(...dimensionErrors(p, 250_000, maxOutputPixels, maxAspectRatio));
     if (p.resolution && (p.width || p.height)) errors.push("resolution / width + height");
     for (const region of draft.regions) {
       if ([...(region.source ?? []), ...(region.target ?? [])].some((coordinate) => !Number.isInteger(coordinate)))
@@ -56,6 +57,21 @@ export const combination: ModelCombination = {
   compile: (context) => {
     const p = values(fields, context.draft);
     const first = context.imageDimensions?.[0];
+    if (
+      first &&
+      p.width === undefined &&
+      p.height === undefined &&
+      Math.max(first.width, first.height) > maxAspectRatio * Math.min(first.width, first.height)
+    )
+      throw new Error(
+        localize(
+          label(
+            "Resolution presets require a first image with an aspect ratio between 1:8 and 8:1.",
+            "使用分辨率档位时，首图宽高比须在 1:8 到 8:1 之间。",
+            "解像度プリセットを使う場合、最初の画像のアスペクト比は 1:8〜8:1 にしてください。",
+          ),
+        ),
+      );
     if (first && context.mask && typeof p.width === "number" && typeof p.height === "number") {
       const ratio = p.width / p.height / (first.width / first.height);
       if (Math.abs(ratio - 1) > 0.03)
