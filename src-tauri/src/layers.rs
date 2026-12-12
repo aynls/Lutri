@@ -161,6 +161,30 @@ fn resize_layer(image: RgbaImage, width: u32, height: u32) -> RgbaImage {
     })
 }
 
+// Registered foregrounds already share the destination grid. Evaluate straight-alpha
+// source-over using integer weights, rounding only at the final 8-bit conversion.
+fn composite_registered(canvas: &mut RgbaImage, layer: &RgbaImage) {
+    debug_assert_eq!(canvas.dimensions(), layer.dimensions());
+    for (dst, src) in canvas.pixels_mut().zip(layer.pixels()) {
+        let alpha = u32::from(src[3]);
+        if alpha == 0 {
+            continue;
+        }
+        if alpha == 255 || dst[3] == 0 {
+            *dst = *src;
+            continue;
+        }
+        let foreground = alpha * 255;
+        let background = u32::from(dst[3]) * (255 - alpha);
+        let total = foreground + background;
+        for channel in 0..3 {
+            let color = u32::from(src[channel]) * foreground + u32::from(dst[channel]) * background;
+            dst[channel] = ((color + total / 2) / total) as u8;
+        }
+        dst[3] = ((total + 127) / 255) as u8;
+    }
+}
+
 fn validate_canvas(width: u32, height: u32, full_canvas: bool) -> Result<(), String> {
     // Registered Nano Banana layers never go through the float resampler. At the
     // largest preset six RGBA layers plus the composite still fit a classic PSD.
@@ -197,10 +221,12 @@ fn compose_and_save(
         let mut path = staging.join(format!("{}.png", layer.z_index));
         let image = image::open(&path).map_err(|e| e.to_string())?.into_rgba8();
         let [l, t, r, b] = bounds(layer, width, height)?;
-        if full_canvas && ([l, t, r, b] != [0, 0, width, height] || image.dimensions() != (width, height)) {
-            return Err("invalid_layer_bounds".into());
-        }
-        if image.dimensions() == (r - l, b - t) {
+        if full_canvas {
+            if [l, t, r, b] != [0, 0, width, height] || image.dimensions() != (width, height) {
+                return Err("invalid_layer_bounds".into());
+            }
+            composite_registered(&mut canvas, &image);
+        } else if image.dimensions() == (r - l, b - t) {
             imageops::overlay(&mut canvas, &image, l as i64, t as i64);
         } else {
             let resized = resize_layer(image, r - l, b - t);

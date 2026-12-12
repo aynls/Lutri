@@ -86,3 +86,19 @@ fn registered_layers_preserve_order_and_coordinates() {
     RgbaImage::new(6, 4).save(root.join("1.png")).unwrap();
     assert_eq!(save().unwrap_err(), "invalid_layer_bounds");
 }
+
+#[test]
+fn registered_composite_rounds_once_and_preserves_opaque_backgrounds() {
+    let mut canvas = RgbaImage::from_pixel(256, 1, Rgba([0, 0, 255, 255]));
+    let layer = RgbaImage::from_fn(256, 1, |x, _| Rgba([255, 0, 0, x as u8]));
+    composite_registered(&mut canvas, &layer);
+    for (x, _, pixel) in canvas.enumerate_pixels() {
+        assert_eq!(*pixel, Rgba([x as u8, 0, 255 - x as u8, 255]));
+    }
+    let mut base = RgbaImage::from_pixel(2, 1, Rgba([0, 0, 255, 128]));
+    base.get_pixel_mut(1, 0)[3] = 0;
+    let top = RgbaImage::from_pixel(2, 1, Rgba([255, 0, 0, 128]));
+    composite_registered(&mut base, &top);
+    assert_eq!(*base.get_pixel(0, 0), Rgba([170, 0, 85, 192]));
+    assert_eq!(*base.get_pixel(1, 0), *top.get_pixel(1, 0));
+}
