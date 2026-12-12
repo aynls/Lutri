@@ -12,9 +12,14 @@ export function submittedPrompt(request: CompiledRequest): string {
     if (typeof value === "string") return [value];
     if (Array.isArray(value)) return value.flatMap(text);
     if (!value || typeof value !== "object") return [];
-    for (const key of ["prompt", "positivePrompt", "text"])
+    for (const key of ["prompt", "positivePrompt", "text", "text_prompt"])
       if (typeof value[key] === "string") return [value[key] as string];
-    if (value.structured_prompt !== undefined) return [JSON.stringify(value.structured_prompt)];
+    const settings = value.settings;
+    const structured =
+      value.structured_prompt ??
+      value.json_prompt ??
+      (settings && typeof settings === "object" && !Array.isArray(settings) ? settings.structuredPrompt : undefined);
+    if (structured !== undefined) return [JSON.stringify(structured)];
     return ["input", "contents", "messages", "content", "parts"].flatMap((key) => text(value[key]));
   };
   return text(request.body).join("\n");
