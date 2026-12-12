@@ -114,10 +114,7 @@ function fieldSchema(field: FieldDefinition): z.ZodType {
   } else if (field.kind === "toggle") schema = z.boolean();
   else if (field.kind === "json") schema = z.json();
   else schema = field.maxLength ? z.string().max(field.maxLength) : z.string();
-  return z
-    .union([schema, z.null(), z.literal("")])
-    .optional()
-    .meta({ description: field.label.en, default: field.default });
+  return schema.nullish().meta({ description: field.label.en, default: field.default });
 }
 
 export function parametersSchema(combination: ModelCombination, mode: ExecutionMode = "regular") {
@@ -172,18 +169,17 @@ function creationIssues(input: CreationInput, draft: GenerationDraft, mode: Exec
           path: `parameters.${key}`,
           message: `Unsupported parameter: ${key}`,
         }));
-      const fieldError = issue.code === "invalid_union" ? issue.errors[0]?.[0] : issue;
       return [
         {
           code: "INVALID_PARAMETER",
           path: ["parameters", ...issue.path].join("."),
           allowed:
-            fieldError?.code === "invalid_value"
-              ? fieldError.values.filter(
+            issue.code === "invalid_value"
+              ? issue.values.filter(
                   (value): value is string | number => typeof value === "number" || typeof value === "string",
                 )
               : undefined,
-          message: fieldError?.message ?? issue.message,
+          message: issue.message,
         },
       ];
     });
@@ -215,6 +211,7 @@ function creationIssues(input: CreationInput, draft: GenerationDraft, mode: Exec
       value !== null &&
       value !== "" &&
       value !== false &&
+      value !== field.default &&
       field.visible &&
       !field.visible(draft)
     )

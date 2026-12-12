@@ -7,6 +7,7 @@ import { getState } from "../store";
 import { assetExists, native } from "../native";
 import { identifier, McpError, pagination, success, tool } from "./contracts";
 import { executionMode } from "./creation";
+import { combinationById } from "../../models";
 
 const statuses = z.enum([
   "queued",
@@ -104,12 +105,16 @@ function batchProgress(batch: GenerationBatch, includeGroups: boolean) {
 }
 
 function creationInput(draft: GenerationDraft) {
+  const parameters = { ...draft.parameters };
+  for (const field of combinationById(draft.combinationId).fields) {
+    if (field.visible && !field.visible(draft)) delete parameters[field.key];
+  }
   return {
     combinationId: draft.combinationId,
     prompt: draft.prompt,
     creationMode: draft.creationMode,
     editTargetId: draft.editTargetId,
-    parameters: draft.parameters,
+    parameters,
     requestCount: 1,
     references: draft.references.map(({ id, assetId, name }) => ({ id, assetId, name })),
     regions: draft.regions,

@@ -72,6 +72,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 调用 `get_model` 时传入 `combinationId`。`mode` 默认为 `regular`，传入 `batch` 时，返回的 schema 省略批处理禁用的参数。`data.parametersSchema` 描述 `creation.parameters` 的字段、类型、取值范围和 Lutri 已配置的默认值。提交请求时，`parameters` 中提供的字段覆盖模型默认值。调用 `validate_creation` 检查具体请求的字段依赖和输入约束。
 
+无需设置的参数应省略，数值、枚举和布尔字段不接受空字符串。历史任务回传的参数会排除该次创作中隐藏的控件值，避免再次提交时带入无关参数。
+
 `includeDocumentation` 默认为 `false`。传入 `true` 时，如果组合绑定的文档可用，响应会附带 `data.documentation`。其中 `name` 是文档路径，`content` 是 Markdown 正文。
 
 ### 参考图、区域与蒙版
