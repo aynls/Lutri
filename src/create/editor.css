@@ -394,6 +394,15 @@
   font-size: calc(12px * var(--font-scale, 1));
   color: var(--muted);
 }
+.instance-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 190px;
+}
+.instance-picker button {
+  min-width: 0;
+}
 .mask-options label input {
   width: 85px;
   padding: 0;

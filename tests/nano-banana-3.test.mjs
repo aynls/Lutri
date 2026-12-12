@@ -387,3 +387,50 @@ test("instance, depth and normal maps bind to one source and request lossless ou
     }
   }
 });
+
+test("mask editor only offers saved instance maps for its own source image", async () => {
+  const { instanceMapsFor } = await load("create/instanceMaps");
+  function map(id, source, createdAt, changes = {}) {
+    return {
+      draft: { parameters: { instance_segmentation: true }, references: [{ assetId: source }], prompt: "pears" },
+      createdAt,
+      results: [{ status: "saved", assetId: id }],
+      ...changes,
+    };
+  }
+  const maps = instanceMapsFor(
+    [
+      map("old", "a", 1),
+      map("new", "a", 2),
+      map("other", "b", 3),
+      map("hidden", "a", 4, { historyDeletedAt: 123 }),
+      map("pending", "a", 5, { results: [{ status: "pending" }] }),
+    ],
+    "a",
+  );
+  assert.deepEqual(
+    maps.map((m) => m.id),
+    ["new", "old"],
+  );
+});
+
+test("instance selection toggles matching colors without changing unrelated paint", async () => {
+  const { toggleInstance } = await load("create/instanceMaps");
+  const rgba = (...pixels) => ({
+    width: pixels.length,
+    height: 1,
+    data: new Uint8ClampedArray(pixels.flatMap((p) => [...p, 255])),
+  });
+  const black = [0, 0, 0],
+    white = [255, 255, 255];
+  const map = rgba([255, 0, 0], [0, 1, 0], [249, 3, 0], [2, 0, 255], black);
+  const mask = rgba(black, black, black, black, white);
+  assert.equal(toggleInstance(map, mask, 1, 0), false);
+  assert.equal(toggleInstance(map, mask, 5, 0), false);
+  assert.equal(toggleInstance(map, mask, 0.8, 0.4), true);
+  assert.deepEqual(mask, rgba(white, black, white, black, white));
+  toggleInstance(map, mask, 3, 0);
+  assert.deepEqual(mask, rgba(white, black, white, white, white));
+  toggleInstance(map, mask, 2, 0);
+  assert.deepEqual(mask, rgba(black, black, black, white, white));
+});

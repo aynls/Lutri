@@ -3,6 +3,7 @@ import {
   ArrowCounterClockwiseIcon,
   ArrowClockwiseIcon,
   PaintBrushIcon,
+  MagicWandIcon,
   EraserIcon,
   RectangleIcon,
   HandIcon,
@@ -10,7 +11,7 @@ import {
   PlusIcon,
   UploadSimpleIcon,
 } from "@phosphor-icons/react";
-import type { GalleryEntry, GenerationDraft, StoredImage } from "../../domain/types";
+import type { GalleryEntry, GenerationDraft, GenerationTask, StoredImage } from "../../domain/types";
 import { t } from "../../i18n";
 import { assetData, assetDimensions, imageUrl, type ImageDimensions } from "../../services/native";
 import { saveMask } from "../../services/store";
@@ -20,13 +21,16 @@ import { useCanvasViewport } from "../../components/canvas/useCanvasViewport";
 import { rectFromDrag, type Rect, type View } from "../../components/canvas/geometry";
 import { combinationById } from "../../models";
 import { maskDimensionError } from "../../services/masks";
+import { Select } from "../../components/Select";
+import { instanceMapsFor, toggleInstance } from "../instanceMaps";
 
-type Tool = "brush" | "erase" | "rectangle" | "pan";
+type Tool = "brush" | "erase" | "rectangle" | "pan" | "instance";
 type Gesture =
   | { kind: "pan"; x: number; y: number; view: View }
   | { kind: "paint" | "rectangle"; x: number; y: number; previous: { x: number; y: number } };
 export function MaskEditor({
   draft,
+  tasks,
   gallery,
   masks,
   onChange,
@@ -34,6 +38,7 @@ export function MaskEditor({
   onError,
 }: {
   draft: GenerationDraft;
+  tasks: GenerationTask[];
   gallery: GalleryEntry[];
   masks: StoredImage[];
   onChange: (draft: GenerationDraft) => void;
@@ -66,6 +71,7 @@ export function MaskEditor({
         <MaskWorkspace
           key={entry.asset.id}
           entry={entry}
+          maps={instanceMapsFor(tasks, entry.asset.id)}
           dimensions={dimensions}
           aspectRatioTolerance={combinationById(draft.combinationId).maskAspectRatioTolerance}
           mask={
@@ -92,6 +98,7 @@ export function MaskEditor({
 function MaskWorkspace({
   entry,
   dimensions,
+  maps,
   aspectRatioTolerance,
   mask,
   onApply,
@@ -100,6 +107,7 @@ function MaskWorkspace({
 }: {
   entry: GalleryEntry;
   dimensions: ImageDimensions;
+  maps: ReturnType<typeof instanceMapsFor>;
   aspectRatioTolerance?: number;
   mask?: StoredImage;
   onApply: (dataUrl: string) => Promise<void>;
@@ -115,6 +123,9 @@ function MaskWorkspace({
   const gesture = useRef<Gesture>(undefined),
     rectangle = useRef<Rect>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
+  const mapCanvas = useRef<HTMLCanvasElement>(null);
+  const [mapId, setMapId] = useState(maps[0]?.id);
+  const [loadedMap, setLoadedMap] = useState<string>();
   const [tool, setTool] = useState<Tool>("brush"),
     [brush, setBrush] = useState(32),
     [opacity, setOpacity] = useState(0.5);
@@ -124,6 +135,30 @@ function MaskWorkspace({
     [missing, setMissing] = useState(false);
   const [preview, setPreview] = useState<Rect>(),
     [cursor, setCursor] = useState<{ x: number; y: number }>();
+  const activeMap = tool === "instance" ? (maps.find((m) => m.id === mapId) ?? maps[0])?.id : undefined;
+  useEffect(() => {
+    setLoadedMap(undefined);
+    if (!activeMap) return;
+    let disposed = false;
+    const load = async () => {
+      const image = new Image();
+      image.src = await assetData(activeMap);
+      await image.decode();
+      if (disposed || !mapCanvas.current) return;
+      const context = mapCanvas.current.getContext("2d", { willReadFrequently: true })!;
+      context.imageSmoothingEnabled = false;
+      context.drawImage(image, 0, 0, width, height);
+      setLoadedMap(activeMap);
+    };
+    void load().catch((error) => {
+      if (disposed) return;
+      setTool("brush");
+      onError(error);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [activeMap, width, height, onError]);
   const drawOverlay = () => {
     const context = raster.current.getContext("2d")!,
       display = overlay.current!.getContext("2d")!;
@@ -225,6 +260,17 @@ function MaskWorkspace({
     }
     const point = view.point(event);
     if (point.x < 0 || point.y < 0 || point.x > width || point.y > height) return;
+    if (tool === "instance") {
+      if (!activeMap || activeMap !== loadedMap || !mapCanvas.current) return;
+      const map = mapCanvas.current.getContext("2d")!.getImageData(0, 0, width, height);
+      const context = raster.current.getContext("2d")!;
+      const pixels = context.getImageData(0, 0, width, height);
+      if (toggleInstance(map, pixels, point.x, point.y)) {
+        context.putImageData(pixels, 0, 0);
+        commit();
+      }
+      return;
+    }
     gesture.current = { kind: tool === "rectangle" ? "rectangle" : "paint", ...point, previous: point };
     if (tool !== "rectangle") paint(point, point);
   };
@@ -325,19 +371,22 @@ function MaskWorkspace({
               ["brush", PaintBrushIcon, "brushTool"],
               ["erase", EraserIcon, "eraserTool"],
               ["rectangle", RectangleIcon, "rectangleTool"],
+              ["instance", MagicWandIcon, "instanceTool"],
               ["pan", HandIcon, "panTool"],
             ] as const
-          ).map(([id, Icon, title]) => (
-            <button
-              key={id}
-              title={t(title)}
-              aria-label={t(title)}
-              aria-pressed={tool === id}
-              onClick={() => setTool(id)}
-            >
-              <Icon size={18} />
-            </button>
-          ))}
+          )
+            .filter(([id]) => id !== "instance" || maps.length > 0)
+            .map(([id, Icon, title]) => (
+              <button
+                key={id}
+                title={t(title)}
+                aria-label={t(title)}
+                aria-pressed={tool === id}
+                onClick={() => setTool(id)}
+              >
+                <Icon size={18} />
+              </button>
+            ))}
         </div>
         <button title={t("undo")} disabled={!ready || !history.canUndo} onClick={history.undo}>
           <ArrowCounterClockwiseIcon />
@@ -356,17 +405,30 @@ function MaskWorkspace({
         </button>
       </div>
       <div className="mask-options">
-        <label>
-          {t("brushSize")}
-          <input
-            type="range"
-            min={1}
-            max={256}
-            value={brush}
-            onChange={(event) => setBrush(Number(event.target.value))}
-          />
-          <span>{brush}px</span>
-        </label>
+        {activeMap ? (
+          <div className="instance-picker">
+            <Select value={activeMap} aria-label={t("instanceMap")} onValueChange={setMapId}>
+              {maps.map((map, i) => (
+                <option key={map.id} value={map.id}>
+                  {i + 1}. {map.prompt.slice(0, 36) || t("instanceMap")}
+                </option>
+              ))}
+            </Select>
+            {loadedMap !== activeMap && <span className="spinner" />}
+          </div>
+        ) : (
+          <label>
+            {t("brushSize")}
+            <input
+              type="range"
+              min={1}
+              max={256}
+              value={brush}
+              onChange={(event) => setBrush(Number(event.target.value))}
+            />
+            <span>{brush}px</span>
+          </label>
+        )}
         <label>
           {t("opacity")}
           <input
@@ -455,6 +517,9 @@ function MaskWorkspace({
           }}
         >
           <img src={imageUrl(entry.path)} alt={entry.asset.id} draggable={false} onError={() => setMissing(true)} />
+          {activeMap && (
+            <canvas key={activeMap} ref={mapCanvas} width={width} height={height} style={{ opacity: 0.28 }} />
+          )}
           <canvas ref={overlay} style={{ opacity }} />
           {preview && (
             <div

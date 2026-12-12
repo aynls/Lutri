@@ -1137,6 +1137,7 @@ export default function App() {
       {maskEditor ? (
         <MaskEditor
           draft={state.draft}
+          tasks={state.tasks}
           gallery={state.gallery}
           masks={state.masks}
           onChange={changeDraft}

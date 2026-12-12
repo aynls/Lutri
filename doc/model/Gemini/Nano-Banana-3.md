@@ -112,3 +112,9 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 [fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/dense-perception&expand=openapi-3.0) 使用专用 `/dense-perception`，传 `image_url` 和同名 `task`。实例分割的提示词映射到 `target`（最多 5000 字符），其他两项映射到 `prompt`。结果取 `image.url`。
 
 Google、Comfy Router、Runware 使用模型指令和 PNG 输出，默认思考强度为 high。Google Batch 使用相同指令，批接口没有独立的 MIME 类型选项。Comfy Router 和 Runware 均实测取得三种 1024×1024 PNG。OpenRouter 当前图像端点缺少无损输出设置，未提供这三项任务。
+
+### 在蒙版编辑器中选取实例
+
+生成实例分割图后，切回支持蒙版的生成或编辑任务，将同一张原图用作底图。打开蒙版编辑器，点击“选取实例”，点选需要编辑的对象，再次点击取消。可切换同一原图的分割结果，也可撤销、重做或使用画笔修改。
+
+编辑器仅列出当前底图对应且已保存的实例图，按最近任务优先排列。实例图以最近邻采样对齐底图，按点击处的 RGB 颜色选取相近色块。若模型为不同物体分配近似颜色，可能一起选中。确认后沿用原有的同尺寸黑白蒙版导出流程。不会在生成结果上覆盖或修补原图。
