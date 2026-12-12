@@ -114,23 +114,31 @@ function RectFields({
     </div>
   );
 }
-function SourceEditor({
+export function SourceEditor({
   entry,
   value,
+  title = t("pickSource"),
+  color = regionColors[0],
+  busy = false,
   onApply,
   onClose,
 }: {
   entry: GalleryEntry;
   value: Rectangle;
+  title?: string;
+  color?: string;
+  busy?: boolean;
   onApply: (value: Rectangle) => void;
   onClose: () => void;
 }) {
   const history = useEditHistory(value);
   return (
     <Dialog
-      title={t("pickSource")}
+      title={title}
       className="source-region-dialog"
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       onKeyDown={(event) => {
         if ((event.target as HTMLElement).closest("input, textarea, select, [role=combobox], [role=listbox]")) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -150,9 +158,11 @@ function SourceEditor({
             <ArrowClockwiseIcon />
           </button>
           <span className="toolbar-spacer" />
-          <button onClick={onClose}>{t("cancel")}</button>
-          <button className="primary-button" onClick={() => onApply(history.value)}>
-            {t("apply")}
+          <button disabled={busy} onClick={onClose}>
+            {t("cancel")}
+          </button>
+          <button disabled={busy} className="primary-button" onClick={() => onApply(history.value)}>
+            {busy ? <span className="spinner" /> : t("apply")}
           </button>
         </>
       }
@@ -162,7 +172,7 @@ function SourceEditor({
         height={entry.asset.height}
         background={entry.path}
         opacity={1}
-        boxes={[{ id: "source", color: regionColors[0], value: history.value }]}
+        boxes={[{ id: "source", color, value: history.value }]}
         selected="source"
         onSelect={() => {}}
         onChange={(_, value) => history.change(value)}

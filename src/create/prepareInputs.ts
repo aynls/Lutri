@@ -1,10 +1,11 @@
-import type { GenerationDraft } from "../domain/types";
+import type { GenerationDraft, Rectangle } from "../domain/types";
 import { compilePrompt } from "../domain/references";
 import type { ModelCombination, ProviderConfiguration } from "../models/types";
 import { assetData, assetInputData } from "../services/native";
 import { maskDimensionError, prepareMask } from "../services/masks";
 import { c } from "./messages";
 import { orderedCreationDraft } from "../models/creation";
+import { toPixels } from "./components/regionGeometry";
 
 async function bitmap(data: string) {
   const type = data.slice(5, data.indexOf(";"));
@@ -31,6 +32,23 @@ function renderBitmap(image: ImageBitmap, width: number, height: number, smooth 
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, width, height);
   return canvas;
+}
+
+/** Keep the clean reference intact. The provider receives a marked copy as Image 2. */
+export async function markedImage(assetId: string, box: Rectangle) {
+  const image = await bitmap((await assetInputData(assetId)).dataUrl);
+  try {
+    const { width, height } = image;
+    const canvas = renderBitmap(image, width, height);
+    const context = canvas.getContext("2d")!;
+    const { x, y, w, h } = toPixels(box, width, height);
+    context.lineWidth = Math.max(2, Math.round(Math.min(width, height) / 64));
+    context.strokeStyle = "#ff0000";
+    context.strokeRect(x, y, w, h);
+    return canvas.toDataURL("image/png");
+  } finally {
+    image.close();
+  }
 }
 
 const bytes = (data: string) => {

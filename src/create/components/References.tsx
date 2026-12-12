@@ -1,11 +1,22 @@
 import { useRef, useState } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { ArrowUpIcon, ArrowDownIcon, ArrowLineUpIcon, PlusIcon, XIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import {
+  ArrowUpIcon,
+  ArrowDownIcon,
+  ArrowLineUpIcon,
+  PlusIcon,
+  XIcon,
+  PencilSimpleIcon,
+  BoundingBoxIcon,
+} from "@phosphor-icons/react";
 import type { GalleryEntry, GenerationDraft } from "../../domain/types";
 import { removeReference } from "../../domain/references";
 import { t } from "../../i18n";
 import { AssetImage } from "../../gallery/AssetImage";
 import { c } from "../messages";
+import { SourceEditor } from "./LayoutEditor";
+import { markedImage } from "../prepareInputs";
+import { importAsset } from "../../services/native";
 
 export type ReferenceSource = "library" | "files" | "url" | "clipboard";
 
@@ -34,6 +45,12 @@ export function References({
 }) {
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
+  const [marking, setMarking] = useState<string>();
+  const [savingGuide, setSavingGuide] = useState(false);
+  const source =
+    draft.parameters.object_segmentation && draft.references.length === 1
+      ? gallery.find((entry) => entry.asset.id === draft.references[0].assetId)
+      : undefined;
   const move = async (index: number, to: number) => {
     const references = [...draft.references];
     const [reference] = references.splice(index, 1);
@@ -177,16 +194,60 @@ export function References({
             </div>
           );
         })}
-        <button
-          className="reference-add"
-          title={t("add")}
-          onClick={() => onAdd("library")}
-          disabled={draft.references.length >= limit}
-        >
-          <PlusIcon size={18} />
-          {!draft.references.length && <span>{t("chooseImages")}</span>}
-        </button>
+        {source && (
+          <button className="reference-add" onClick={() => setMarking(source.asset.id)}>
+            <BoundingBoxIcon size={18} />
+            <span>{t("markObject")}</span>
+          </button>
+        )}
+        {(!source || draft.references.length < limit) && (
+          <button
+            className="reference-add"
+            title={t("add")}
+            onClick={() => onAdd("library")}
+            disabled={draft.references.length >= limit}
+          >
+            <PlusIcon size={18} />
+            {!draft.references.length && <span>{t("chooseImages")}</span>}
+          </button>
+        )}
       </div>
+      {source && marking === source.asset.id && (
+        <SourceEditor
+          entry={source}
+          title={t("markObject")}
+          value={[250, 250, 750, 750]}
+          color="#ff0000"
+          busy={savingGuide}
+          onClose={() => setMarking(undefined)}
+          onApply={(box) => {
+            setSavingGuide(true);
+            void markedImage(source.asset.id, box)
+              .then((dataUrl) => importAsset({ dataUrl }, true))
+              .then((guide) => {
+                const current = latestDraft.current;
+                if (
+                  !current.parameters.object_segmentation ||
+                  current.references.length !== 1 ||
+                  current.references[0].id !== draft.references[0].id ||
+                  current.references[0].assetId !== source.asset.id
+                )
+                  return;
+                onChange({
+                  ...current,
+                  parameters: { ...current.parameters, marked_image: true },
+                  references: [
+                    current.references[0],
+                    { id: crypto.randomUUID(), assetId: guide.asset.id, purpose: "reference", name: t("markedImage") },
+                  ],
+                });
+                setMarking(undefined);
+              })
+              .catch((error) => onNotice(String(error)))
+              .finally(() => setSavingGuide(false));
+          }}
+        />
+      )}
     </section>
   );
 }
