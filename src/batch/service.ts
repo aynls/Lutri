@@ -6,10 +6,9 @@ import type {
   GenerationTask,
   Json,
 } from "../domain/types";
-import { compilePrompt } from "../domain/references";
 import { combinationById } from "../models";
 import { request } from "../models/shared";
-import { prepareGenerationInputs } from "../create/prepareInputs";
+import { prepareCompileContext } from "../create/prepareInputs";
 import { assetExists, commit, native } from "../services/native";
 import {
   flushWrites,
@@ -185,9 +184,8 @@ export async function submitCloudBatch(options?: {
     for (const [itemIndex, item] of items.entries()) {
       try {
         const combination = combinationById(item.draft.combinationId);
-        const prepared = await prepareGenerationInputs(item.draft, combination);
-        const prompt = compilePrompt(prepared.draft, prepared.draft.references);
-        const compiled = compileBatchRequest(combination, { ...prepared, prompt, taskId: item.id, configuration: {} });
+        const context = await prepareCompileContext(item.draft, combination, item.id);
+        const compiled = compileBatchRequest(combination, context);
         const provider = combination.batch!.protocol;
         // Conservative headroom for JSONL keys and encoding. Google file input allows 2 GB;
         // use smaller groups so completed output files can be retrieved independently.

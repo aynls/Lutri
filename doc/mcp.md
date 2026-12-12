@@ -47,6 +47,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 4. 使用新的 `requestId` 调用 `generate`，或把多个创作条目放入 `submit_batch.items`。
 5. 普通创作返回 `batchId` 和 `taskIds`。使用 `get_task` 查询任务，进行中的任务会返回建议的 `pollAfterMs`。云端批处理返回 `batchId` 和 `taskCount`。使用 `list_tasks({ batchId })` 获取任务 ID，按需为一个未完成任务调用 `resume_task`，再用 `get_batch` 查看刷新后的进度。
 
+`validate_creation` 通过时返回 `valid: true` 和 `execution`，包括供应商、请求次数、预计图片总数、参考图实际顺序、蒙版目标和另存设置。默认在本地准备图片副本并编译请求，返回与 `orderedReferences` 同序的 `imageDimensions` 和脱敏的 `compiledPrompt` 摘要。传入 `prepare: false` 跳过图片解码和编译。预检不创建任务，不联网验证凭据或下载远程参数素材。图片数量按模型规则估计，最终以任务结果为准。
+
 `get_batch` 的 `taskCounts` 按状态统计仍可查询的任务，`cloudGroupCounts` 统计云端分组。计数为零的状态会省略。传入 `includeGroups: true` 可查看每个云端分组的状态和错误。
 
 以下示例是工具的 arguments，须替换 `REQUEST_ID` 和 `COMBINATION_ID`。模型组合 ID 来自 `list_models`；每次有意发起的新创作使用新的调用标识。

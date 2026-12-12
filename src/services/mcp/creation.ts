@@ -1,12 +1,16 @@
 import { z } from "zod";
 import type { GenerationDraft, Parameters } from "../../domain/types";
 import { combinationById } from "../../models";
-import { initialDraft, maxRequestCount } from "../../models/shared";
+import { initialDraft, maxRequestCount, referenceLimit } from "../../models/shared";
+import { editTargetId, orderedCreationDraft } from "../../models/creation";
 import type { DraftIssue, FieldDefinition, ModelCombination } from "../../models/types";
 import { draftIssues } from "../../models/validateDraft";
-import { batchDraftIssues } from "../../batch/capabilities";
+import { batchDraftIssues, compileBatchRequest } from "../../batch/capabilities";
+import { MaskDimensionError, prepareCompileContext } from "../../create/prepareInputs";
+import { submittedPrompt } from "../../providers/submittedPrompt";
+import { sanitizeDiagnostic } from "../../providers/diagnostics";
 import { missingPromptReferences } from "../../domain/references";
-import { parameterAssetIds } from "../parameterAssets";
+import { parameterAssetIds, resolveParameterAssets } from "../parameterAssets";
 import { assetExists, native } from "../native";
 import { getState } from "../store";
 import { resolveOutputs } from "../outputs";
@@ -283,4 +287,43 @@ export async function checkedOutput(mode: ExecutionMode, options: z.infer<z.ZodO
   if (output.directory && !(await native<boolean>("layer_directory_available", { directory: output.directory })))
     throw new McpError("OUTPUT_DIRECTORY_UNAVAILABLE", "The output directory must be an existing absolute folder.");
   return { autoSave: !!output.directory, destination: output.directory };
+}
+
+export async function previewCreation(
+  draft: GenerationDraft,
+  mode: ExecutionMode,
+  output: Awaited<ReturnType<typeof checkedOutput>>,
+  prepare: boolean,
+) {
+  const combination = modelById(draft.combinationId);
+  const execution = {
+    provider: combination.provider,
+    mode,
+    creationMode: draft.creationMode,
+    editTargetId: editTargetId(draft, combination),
+    orderedReferences: orderedCreationDraft(draft, combination).references.map((reference) => reference.id),
+    maxReferences: referenceLimit(combination, draft),
+    maskTarget: draft.mask?.referenceId,
+    requestCount: draft.requestCount,
+    expectedImages: draft.requestCount * combination.outputCount(draft.parameters),
+    ...output,
+    layerOutputDirectory: draft.parameters.layer_decomposition ? draft.layerOutputDirectory : undefined,
+  };
+  if (!prepare) return execution;
+  try {
+    const regular = mode === "regular";
+    const context = await prepareCompileContext(
+      regular ? { ...draft, parameters: (await resolveParameterAssets(draft.parameters)) as Parameters } : draft,
+      combination,
+      crypto.randomUUID(),
+      regular ? getState().preferences.providers[combination.provider] : undefined,
+    );
+    const prompt = regular
+      ? submittedPrompt(combination.compile(context))
+      : compileBatchRequest(combination, context).prompt;
+    return { ...execution, imageDimensions: context.imageDimensions, compiledPrompt: sanitizeDiagnostic(prompt) };
+  } catch (error) {
+    if (error instanceof MaskDimensionError) throw new McpError("MASK_DIMENSION_MISMATCH", error.message);
+    throw new McpError("INPUT_PREPARATION_FAILED", sanitizeDiagnostic(error));
+  }
 }

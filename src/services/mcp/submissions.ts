@@ -5,7 +5,15 @@ import { batchRequestLimit } from "../../batch/capabilities";
 import { submitBatch } from "../generation";
 import { getState } from "../store";
 import { identifier, McpError, success, tool } from "./contracts";
-import { checkedOutput, checkCreation, creationSchema, executionMode, outputFields, requireCreation } from "./creation";
+import {
+  checkedOutput,
+  checkCreation,
+  creationSchema,
+  executionMode,
+  outputFields,
+  previewCreation,
+  requireCreation,
+} from "./creation";
 
 let submissions: Promise<unknown> = Promise.resolve();
 
@@ -93,18 +101,36 @@ const batchItems = z
 export const submissionTools = [
   tool(
     "validate_creation",
-    "Check one creation request, referenced assets, provider credential presence and output settings without submitting to the provider. Reports model validation issues; no paid request is made.",
-    z.strictObject({ creation: creationSchema, mode: executionMode.optional(), ...outputFields }),
+    "Validate locally and preview request count, expected images, reference order and outputs. By default also prepare image copies and compile the prompt. No provider request is sent.",
+    z.strictObject({
+      creation: creationSchema,
+      mode: executionMode.optional(),
+      ...outputFields,
+      prepare: z
+        .boolean()
+        .optional()
+        .describe("Set false for a quick check without decoding images or compiling the request."),
+    }),
     async (input) => {
       const mode = input.mode ?? "regular";
-      const { issues } = await checkCreation(input.creation, mode);
+      const { draft, issues } = await checkCreation(input.creation, mode);
       try {
-        await checkedOutput(mode, input);
+        const output = await checkedOutput(mode, input);
+        if (!issues.length) {
+          const execution = await previewCreation(draft, mode, output, input.prepare ?? true);
+          return success({ valid: true, execution });
+        }
       } catch (error) {
         if (!(error instanceof McpError)) throw error;
-        issues.push({ code: error.code, path: "destination", message: error.message });
+        const path =
+          error.code === "MASK_DIMENSION_MISMATCH"
+            ? "creation.mask"
+            : error.code === "INPUT_PREPARATION_FAILED"
+              ? "creation"
+              : "destination";
+        issues.push({ code: error.code, path, message: error.message });
       }
-      return success(issues.length ? { valid: false, issues } : { valid: true });
+      return success({ valid: false, issues });
     },
     { readOnly: true },
   ),

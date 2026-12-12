@@ -1,5 +1,6 @@
 import type { GenerationDraft } from "../domain/types";
-import type { ModelCombination } from "../models/types";
+import { compilePrompt } from "../domain/references";
+import type { ModelCombination, ProviderConfiguration } from "../models/types";
 import { assetData, assetInputData } from "../services/native";
 import { maskDimensionError, prepareMask } from "../services/masks";
 import { c } from "./messages";
@@ -74,8 +75,15 @@ function assertOpaque(image: ImageBitmap) {
     if (pixels[index] !== 255) throw new Error(c("alphaUnsupported"));
 }
 
-/** Prepare sending copies. Regions use normalized coordinates, so uniform resizing preserves them. */
-export async function prepareGenerationInputs(draft: GenerationDraft, combination: ModelCombination) {
+export class MaskDimensionError extends Error {}
+
+/** Prepare sending copies and resolve reference tokens in transmission order. */
+export async function prepareCompileContext(
+  draft: GenerationDraft,
+  combination: ModelCombination,
+  taskId: string,
+  configuration: ProviderConfiguration = {},
+) {
   draft = orderedCreationDraft(draft, combination);
   const maximum = draft.inputPreparation?.maxEdge;
   if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 256 || maximum > 8192))
@@ -122,7 +130,7 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
     try {
       if (!sourceDimensions) throw new Error(c("invalidDimensions"));
       const issue = maskDimensionError(image, sourceDimensions, combination.maskAspectRatioTolerance);
-      if (issue) throw new Error(issue);
+      if (issue) throw new MaskDimensionError(issue);
       const { width, height } = dimensions[0];
       mask = prepareMask(renderBitmap(image, width, height, false), combination.mask, policy.validateMask);
       if (policy.maskBytes && bytes(mask) > policy.maskBytes)
@@ -136,5 +144,13 @@ export async function prepareGenerationInputs(draft: GenerationDraft, combinatio
     images.reduce((total, data) => total + bytes(data), mask ? bytes(mask) : 0) > policy.totalBytes
   )
     throw new Error(c("inputLimit"));
-  return { draft, images, imageDimensions: dimensions, mask };
+  return {
+    draft,
+    images,
+    imageDimensions: dimensions,
+    mask,
+    prompt: compilePrompt(draft, draft.references),
+    taskId,
+    configuration,
+  };
 }

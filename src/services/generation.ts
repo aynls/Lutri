@@ -8,7 +8,7 @@ import type {
 } from "../domain/types";
 import { c } from "../create/messages";
 import { t } from "../i18n";
-import { compilePrompt, regionsWithoutReferences } from "../domain/references";
+import { regionsWithoutReferences } from "../domain/references";
 import { validateDraft } from "../models/validateDraft";
 import { combinationById } from "../models";
 import { maxRequestCount, values } from "../models/shared";
@@ -21,7 +21,7 @@ import { runwareResponse } from "../providers/runware";
 import { KlingSubmissionRejected } from "../providers/kling";
 import { assetData, assetExists, downloadAsset, native } from "./native";
 import { changeFeed, getState, refreshGallery, saveTask, updateState, mutateTasks } from "./store";
-import { prepareGenerationInputs } from "../create/prepareInputs";
+import { prepareCompileContext } from "../create/prepareInputs";
 import { resolveParameterAssets, storeParameterAssets, parameterAssetIds } from "./parameterAssets";
 import { sanitizeDiagnostic } from "../providers/diagnostics";
 import { deletingTaskIds } from "./taskLocks";
@@ -537,17 +537,13 @@ async function runTask(id: string, action: TaskExecution) {
         orderedCreationDraft(executionDraft, combination).references[0]?.id !== executionDraft.mask.referenceId
       )
         throw new Error("Mask must be bound to the first input image.");
-      const prepared = await prepareGenerationInputs(executionDraft, combination);
-      const compiledPrompt = compilePrompt(prepared.draft, prepared.draft.references);
-      const compiled = combination.compile({
-        draft: prepared.draft,
-        prompt: compiledPrompt,
-        images: prepared.images,
-        imageDimensions: prepared.imageDimensions,
-        mask: prepared.mask,
-        taskId: submissionId,
-        configuration: getState().preferences.providers[combination.provider] ?? {},
-      });
+      const context = await prepareCompileContext(
+        executionDraft,
+        combination,
+        submissionId,
+        getState().preferences.providers[combination.provider],
+      );
+      const compiled = combination.compile(context);
       task.compiledPrompt = submittedPrompt(compiled);
       task.submittedAt = Date.now();
       task.status = "submitting";
