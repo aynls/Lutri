@@ -50,7 +50,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 `validate_creation` 通过时返回 `valid: true` 和 `execution`，包括供应商、请求次数、预计图片总数、参考图实际顺序、蒙版目标和另存设置。默认在本地准备图片副本并编译请求，返回与 `orderedReferences` 同序的 `imageDimensions` 和脱敏的 `compiledPrompt` 摘要。传入 `prepare: false` 跳过图片解码和编译。预检不创建任务，不联网验证凭据或下载远程参数素材。图片数量按模型规则估计，最终以任务结果为准。
 
-`get_task` 和 `get_batch` 支持 `waitMs`（0–30000，默认 0）。传入 30000 时最多等待 30 秒，本轮本地处理结束后提前返回。等待到期返回当前状态，不取消任务，也不发起云端查询。云端任务只等待所属批次当前的本地操作。
+`get_task` 和 `get_batch` 支持 `waitMs`（0–30000，默认 0）。传入 30000 时最多等待 30 秒，本轮本地处理结束后提前返回。等待到期返回当前状态，不取消任务，也不发起云端查询。云端任务只等待所属批次当前的本地操作。恢复下载时，已记录的 `status` 可能暂时保留上一次失败状态，按 `busy` 和 `pollAfterMs` 判断是否仍在处理。
 
 `get_batch` 的 `busy` 表示当前有本地操作，`taskCounts` 按状态统计仍可查询的任务，`cloudGroupCounts` 统计云端分组。计数为零的状态会省略。传入 `includeGroups: true` 可查看每个云端分组的状态和错误。
 

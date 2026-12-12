@@ -49,6 +49,7 @@ async function waitWhile(busy: () => boolean, timeout = 0) {
 }
 
 function taskBusy(task: GenerationTask) {
+  if (["completed", "cancelled", "failed"].includes(task.status)) return false;
   return task.cloudGroupId ? isCloudBusy(task.batchId) : isTaskScheduled(task.id);
 }
 
@@ -97,6 +98,7 @@ function taskIdentity(task: GenerationTask, batch: GenerationBatch | undefined) 
     taskId: task.id,
     batchId: task.batchId,
     status: task.status,
+    busy: taskBusy(task),
     mode: task.cloudGroupId ? "batch" : "regular",
     origin: batch?.origin,
     requestId: batch?.mcpRequest?.id,
@@ -238,8 +240,7 @@ export const taskTools = [
     }),
     async ({ taskId, includeCreation, waitMs }) => {
       const initial = requireTask(taskId);
-      if (initial.status !== "completed" && initial.status !== "cancelled")
-        await waitWhile(() => taskBusy(initial), waitMs);
+      await waitWhile(() => taskBusy(initial), waitMs);
       const task = requireTask(taskId);
       const ids = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
       const entries = ids.length ? await native<GalleryEntry[]>("gallery_entries", { ids }) : [];
@@ -276,10 +277,7 @@ export const taskTools = [
               outputs: { autoSave: !!task.draft.outputDirectory, destination: task.draft.outputDirectory },
             }
           : {}),
-        pollAfterMs:
-          !task.cloudGroupId && ["queued", "submitting", "generating", "downloading"].includes(task.status)
-            ? POLL_INTERVAL_MS
-            : null,
+        pollAfterMs: taskBusy(task) ? POLL_INTERVAL_MS : null,
       });
     },
     { readOnly: true },
