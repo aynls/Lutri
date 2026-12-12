@@ -114,6 +114,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png;base64,..." } }`；其中省略号须替换为完整编码。导入成功后，从 `data.assetId` 读取新素材的 ID。
 
+`import_image` 和 `get_image` 都会返回原图的 `width`、`height` 和 `mediaType`。`get_image` 的 `variant: "metadata"` 只返回这些信息和原图文件是否存在的 `available`，不传输图片。读取预览或原图时，`returnedMediaType` 表示实际返回的格式。
+
 ## 找回上次结果
 
 `list_tasks` 默认包含手动和 MCP 创作，按提交时间倒序。`{ "limit": 1 }` 查询最近提交的任务，其结果可能仍在生成中。

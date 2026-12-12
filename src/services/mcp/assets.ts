@@ -1,8 +1,13 @@
 import { z } from "zod";
-import type { GalleryEntry } from "../../domain/types";
-import { importAsset, native } from "../native";
+import type { Asset, GalleryEntry } from "../../domain/types";
+import { assetExists, importAsset, native } from "../native";
 import { getState, refreshGallery } from "../store";
 import { dimensions, identifier, McpError, pageFields, pagination, success, tool } from "./contracts";
+
+const assetFields = { assetId: z.string(), mediaType: z.string(), ...dimensions };
+function assetInfo({ id, mediaType, width, height }: Asset) {
+  return { assetId: id, mediaType, width, height };
+}
 
 async function assetFilters() {
   const { counts, tags, model, provider } = await native<{
@@ -43,9 +48,7 @@ export const assetTools = [
     z.object({
       assets: z.array(
         z.object({
-          assetId: z.string(),
-          mediaType: z.string(),
-          ...dimensions,
+          ...assetFields,
           availability: z.string(),
           source: z.string(),
           addedAt: z.number(),
@@ -88,10 +91,7 @@ export const assetTools = [
       });
       return success({
         assets: page.entries.map(({ asset, availability, source, addedAt, favorite, boardIds, tags, provenance }) => ({
-          assetId: asset.id,
-          mediaType: asset.mediaType,
-          width: asset.width,
-          height: asset.height,
+          ...assetInfo(asset),
           availability: availability ?? "unknown",
           source,
           addedAt,
@@ -109,12 +109,14 @@ export const assetTools = [
   ),
   tool(
     "get_image",
-    "Read a gallery image or saved task result by asset ID. Defaults to a small PNG preview. variant=original reads the full image; original SVG is returned as text. Unlisted task results remain readable.",
-    z.strictObject({ assetId: identifier, variant: z.enum(["preview", "original"]).optional() }),
-    z.object({ assetId: z.string(), returnedMediaType: z.string() }),
+    "Read any saved image by asset ID, including unlisted results. Returns original dimensions and media type. Defaults to a PNG preview. Use metadata for file availability without image bytes, or original for the full image (SVG as text).",
+    z.strictObject({ assetId: identifier, variant: z.enum(["preview", "original", "metadata"]).optional() }),
+    z.object({ ...assetFields, available: z.boolean().optional(), returnedMediaType: z.string().optional() }),
     async ({ assetId, variant = "preview" }) => {
       const entries = await native<GalleryEntry[]>("gallery_entries", { ids: [assetId] });
       if (!entries.length) throw new McpError("ASSET_NOT_FOUND", `Image asset not found: ${assetId}`);
+      const info = assetInfo(entries[0].asset);
+      if (variant === "metadata") return success({ ...info, available: await assetExists(assetId) });
       let dataUrl: string;
       try {
         dataUrl = await native<string>("asset_data", { id: assetId, preview: variant === "preview" });
@@ -123,7 +125,7 @@ export const assetTools = [
       }
       const match = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl);
       if (!match) throw new McpError("INVALID_IMAGE", "The stored image could not be decoded.");
-      const result = success({ assetId, returnedMediaType: match[1] });
+      const result = success({ ...info, returnedMediaType: match[1] });
       if (match[1] === "image/svg+xml") {
         const text = new TextDecoder().decode(Uint8Array.from(atob(match[2]), (character) => character.charCodeAt(0)));
         result.content.push({ type: "text", text });
@@ -153,11 +155,11 @@ export const assetTools = [
         }),
       ]),
     }),
-    z.object({ assetId: z.string() }),
+    z.object(assetFields),
     async ({ source }) => {
       const entry = await importAsset(source.type === "path" ? { path: source.path } : { dataUrl: source.dataUrl });
       void refreshGallery([entry.asset.id]).catch(() => {});
-      return success({ assetId: entry.asset.id });
+      return success(assetInfo(entry.asset));
     },
   ),
 ];
