@@ -4,17 +4,24 @@ import { resultUrl } from "./media";
 import type { RemoteImage } from "./results";
 
 /** Gemini and fal return registered images in stack order. Runware supplies explicit z-indices. */
-export function fullCanvasResult(images: RemoteImage[]): RemoteImage[] {
+export function fullCanvasResult(images: RemoteImage[], names?: string[]): RemoteImage[] {
   if (!images.length || images.some((image) => image.error)) return images;
   const first = images[0];
   const sources = first.layerSources ?? images.map((image, zIndex) => ({ url: image.url ?? "", zIndex }));
   if (sources.length < 3 || sources.length > 6 || (first.layerSources && images.length !== 1))
     return [{ remoteId: "layers:0" }];
-  const layers = sources.map((source, index) => ({
+  const layers: LayerSource[] = sources.map((source, index) => ({
     ...source,
     zIndex: source.zIndex === -1 ? index : source.zIndex,
     normalizedBounds: [0, 0, 1000, 1000],
   }));
+  if (names?.length === layers.length) {
+    // Runware may return its foreground files in a different order from the stack.
+    const ordered = [...layers].sort((a, b) => a.zIndex - b.zIndex);
+    ordered.forEach((layer, index) => {
+      layer.name = names[index];
+    });
+  }
   return [
     {
       ...first,

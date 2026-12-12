@@ -613,3 +613,39 @@ test("MCP advertises executable operations and validates the same guide and prom
     assert.equal(fields.mime_type, undefined);
   }
 });
+
+test("layer lists use native fal descriptions, ordered instructions and matching PSD labels", () => {
+  const names = ["白色背景", "红梨", "青い梨"];
+  const prompt = " 白色背景 \n\n 红梨\r\n青い梨  ";
+  for (const provider of ["google", "comfy", "fal", "runware"]) {
+    const { c, draft, ctx } = setup(provider, { layer_decomposition: true, layer_list: true, num_layers: 5 }, prompt, [
+      a,
+    ]);
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.equal(missingRequiredPrompt({ ...draft, prompt: "" }, c), true);
+    for (const n of [0, 2, 7]) {
+      const bad = { ...draft, prompt: Array(n).fill("layer").join("\n") };
+      assert.ok(validateDraft(bad, 20).length);
+      assert.ok(c.measurePrompt(bad).error);
+    }
+    const r = c.compile(ctx);
+    assert.doesNotMatch(JSON.stringify(r.body), /num_layers|layer_list/);
+    if (provider === "fal") {
+      assert.deepEqual(r.body.layers, names);
+      assert.equal(r.body.prompt, undefined);
+      assert.equal(submittedPrompt(r), names.join("\n"));
+    } else {
+      assert.match(submittedPrompt(r), /exactly 3 full-canvas.*Layer 0: 白色背景\nLayer 1: 红梨\nLayer 2: 青い梨/s);
+      if (provider === "google") assert.equal(compileBatchRequest(c, ctx).prompt, submittedPrompt(r));
+    }
+    const sources = [0, 2, 1].map((zIndex) => ({ zIndex, url: "file" + zIndex }));
+    const result = finalTaskResults(c, draft, [{ layerSources: sources }])[0];
+    assert.deepEqual(
+      result.layerSources.map((l) => l.name),
+      [names[0], names[2], names[1]],
+    );
+    assert.equal(sources[1].name, undefined);
+    const different = finalTaskResults(c, draft, [...sources, { url: "extra" }])[0];
+    assert.ok(different.layerSources.every((l) => l.name === undefined));
+  }
+});

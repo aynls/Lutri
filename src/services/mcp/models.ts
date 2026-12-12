@@ -172,6 +172,7 @@ export const modelTools = [
               name: z.string(),
               prompt: z.enum(["required", "optional", "none"]),
               promptOptionalWhen: z.string().optional(),
+              promptRequiredWhen: z.string().optional(),
               minReferences: z.number(),
               maxReferences: z.number(),
               maxObjects: z.number().optional(),

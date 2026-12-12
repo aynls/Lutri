@@ -75,6 +75,7 @@ export interface ImageTask {
   label: Localized;
   prompt?: "optional" | "none";
   promptOptionalWhen?: string;
+  promptRequiredWhen?: string;
   minReferences: number;
   maxReferences: number;
   maxObjects?: number;
@@ -156,7 +157,11 @@ export interface ModelCombination {
   maxReferences: number;
   referenceLimit?: (draft: GenerationDraft) => number;
   /** maxLayers counts foreground layers, excluding the base. */
-  layerDecomposition?: { maxLayers: number; fullCanvas?: boolean };
+  layerDecomposition?: {
+    maxLayers: number;
+    fullCanvas?: boolean;
+    layerNames?: (draft: GenerationDraft) => string[] | undefined;
+  };
   mask?: "alpha" | "white" | "black";
   /** Relative aspect-ratio tolerance for masks. Omit to require identical pixel dimensions. */
   maskAspectRatioTolerance?: number;

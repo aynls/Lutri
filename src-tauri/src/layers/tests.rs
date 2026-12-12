@@ -55,13 +55,16 @@ fn registered_layers_preserve_order_and_coordinates() {
     let mut second = RgbaImage::new(8, 4);
     second.put_pixel(3, 2, blue);
     second.save(root.join("2.png")).unwrap();
+    let label = "青い梨 · 蓝梨";
     let save = || {
+        let mut sources = registered_sources(3);
+        sources[2].name = Some(label.into());
         compose_and_save(
             &store,
             uuid::Uuid::new_v4().to_string(),
             root.display().to_string(),
             root.into(),
-            registered_sources(3),
+            sources,
             true,
         )
     };
@@ -77,6 +80,8 @@ fn registered_layers_preserve_order_and_coordinates() {
     let psd = std::fs::read(delivery["psdPath"].as_str().unwrap()).unwrap();
     assert_eq!(&psd[..4], b"8BPS");
     assert_eq!(&psd[42..44], &(-3_i16).to_be_bytes());
+    let utf16: Vec<_> = label.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    assert!(psd.windows(utf16.len()).any(|bytes| bytes == utf16));
     assert!(!root.join("1-tile.png").exists());
     RgbaImage::new(6, 4).save(root.join("1.png")).unwrap();
     assert_eq!(save().unwrap_err(), "invalid_layer_bounds");

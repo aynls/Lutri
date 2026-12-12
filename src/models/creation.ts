@@ -16,9 +16,11 @@ export function outputsPerRequest(draft: GenerationDraft, combination: ModelComb
 
 export function missingRequiredPrompt(draft: GenerationDraft, combination: ModelCombination) {
   const { parameters } = draft;
-  if (draft.prompt.trim() || parameters.layer_decomposition || parameters.structured_prompt) return false;
+  if (draft.prompt.trim() || parameters.structured_prompt) return false;
   const task = activeImageTask(draft, combination);
-  return !task?.prompt && !(task?.promptOptionalWhen && parameters[task.promptOptionalWhen] === true);
+  if (!task) return !parameters.layer_decomposition;
+  if (task.promptRequiredWhen && parameters[task.promptRequiredWhen] === true) return true;
+  return !task.prompt && !(task.promptOptionalWhen && parameters[task.promptOptionalWhen] === true);
 }
 
 export function selectImageTask(draft: GenerationDraft, combination: ModelCombination, next?: ImageTask) {

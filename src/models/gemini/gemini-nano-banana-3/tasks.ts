@@ -23,12 +23,19 @@ const taskFields = new Set([
   "uploadImagesToStorage",
 ]);
 
-function layerPrompt(count: number, instructions: string) {
+const layerRange = label(
+  "Enter 3–6 layers, background first",
+  "请填写 3–6 层，首行为背景",
+  "背景から順に3～6層を入力してください",
+);
+
+function layerPrompt(prompt: string, count?: number) {
+  const lines = count === undefined ? targets(prompt) : undefined;
   return [
-    `Separate this image into exactly ${count} full-canvas PNG layers, returned individually from back to front.`,
+    `Separate this image into exactly ${count ?? lines?.length} full-canvas PNG layers, returned individually from back to front.`,
     "First return the opaque background with foreground elements removed and the missing areas filled in.",
     "Then return each foreground group on a transparent canvas. Preserve its original position and scale. Do not crop, recenter or include a composite.",
-    instructions,
+    lines ? lines.map((line, index) => `Layer ${index}: ${line}`).join("\n") : prompt,
   ]
     .filter(Boolean)
     .join("\n");
@@ -61,6 +68,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       value: true,
       label: label("Separate layers", "图层拆分", "レイヤー分離"),
       prompt: "optional",
+      promptRequiredWhen: "layer_list",
       minReferences: 1,
       maxReferences: 1,
     });
@@ -97,12 +105,21 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       kind: "toggle",
     }));
   if (layers)
-    controls.push({
-      ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
-      default: 4,
-      allowDefault: false,
-      visible: separating,
-    });
+    controls.push(
+      {
+        ...toggle("layer_list", ["One layer per line", "每行一层", "1行に1レイヤー"], {
+          default: false,
+          allowDefault: false,
+        }),
+        visible: separating,
+      },
+      {
+        ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
+        default: 4,
+        allowDefault: false,
+        visible: (draft) => separating(draft) && !draft.parameters.layer_list,
+      },
+    );
   controls.push(
     {
       ...select("placement", ["Placement", "对象位置", "配置"], ["original", "centered"]),
@@ -166,7 +183,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       prompt: map
         ? mapPrompt(map, context.prompt)
         : layer_decomposition
-          ? layerPrompt(Number(num_layers), context.prompt)
+          ? layerPrompt(context.prompt, typeof num_layers === "number" ? num_layers : undefined)
           : segmentPrompt(targets(context.prompt), placement === "centered", !!marked_image),
       draft: { ...context.draft, parameters },
     };
@@ -181,7 +198,13 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         ? { ...group, fields: [...controls.map((field) => field.key), ...group.fields] }
         : group,
     ),
-    layerDecomposition: layers ? { maxLayers: 5, fullCanvas: true } : undefined,
+    layerDecomposition: layers
+      ? {
+          maxLayers: 5,
+          fullCanvas: true,
+          layerNames: (draft) => (draft.parameters.layer_list ? targets(draft.prompt) : undefined),
+        }
+      : undefined,
     referenceLimit(draft) {
       if (segmenting(draft)) return draft.parameters.marked_image ? 2 : 1;
       return selected(draft)[0]?.maxReferences ?? combination.maxReferences;
@@ -198,6 +221,17 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (upscaling(draft) && draft.prompt.trim()) {
         const error = localize(clearUpscalePrompt);
         return { counter, error, limits: error };
+      }
+      if (separating(draft) && draft.parameters.layer_list) {
+        const count = targets(draft.prompt).length;
+        return {
+          counter: String(count),
+          placeholder: localize(
+            label("One layer per line, background first", "每行一层，从背景开始", "背景から順に1行に1レイヤー"),
+          ),
+          limits: localize(label("3–6 layers", "3–6 层", "3～6レイヤー")),
+          error: count < 3 || count > 6 ? localize(layerRange) : undefined,
+        };
       }
       if (separating(draft))
         return {
@@ -255,6 +289,10 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         if (draft.prompt.trim().length < min) errors.push(`${c("promptLimit")}: ≥ ${min}`);
       }
       if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
+      if (separating(draft) && draft.parameters.layer_list) {
+        const count = targets(draft.prompt).length;
+        if (count < 3 || count > 6) errors.push(localize(layerRange));
+      }
       if (segmenting(draft)) {
         const count = targets(draft.prompt).length;
         if (!count && !draft.parameters.marked_image)

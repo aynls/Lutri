@@ -65,7 +65,7 @@ export function finalTaskResults(
   images: RemoteImage[],
 ): RemoteImage[] {
   if (combination.layerDecomposition?.fullCanvas && draft.parameters.layer_decomposition)
-    return fullCanvasResult(images);
+    return fullCanvasResult(images, combination.layerDecomposition.layerNames?.(draft));
   const task = activeImageTask(draft, combination);
   if (
     !task ||

@@ -14,6 +14,8 @@ export function submittedPrompt(request: CompiledRequest): string {
     if (!value || typeof value !== "object") return [];
     if (request.url === "https://queue.fal.run/google/nano-banana-3/segment" && Array.isArray(value.objects))
       return value.objects.filter((item): item is string => typeof item === "string");
+    if (request.url === "https://queue.fal.run/google/nano-banana-3/layer-decomposition" && Array.isArray(value.layers))
+      return value.layers.filter((item): item is string => typeof item === "string");
     if (
       request.url === "https://queue.fal.run/google/nano-banana-3/dense-perception" &&
       typeof value.target === "string"

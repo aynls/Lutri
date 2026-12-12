@@ -74,8 +74,10 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 
 开启 `layer_decomposition` 后，提供一张源图和输出目录。可用提示词描述分组，`num_layers` 取 3–6（默认 4，含背景）。不使用蒙版、透明背景强制选项或多图数量。建议选择与源图一致的宽高比。模型可能重绘背景，实际图层数以返回为准，多个输出可能分别计费。
 
+需要指定每层内容时，开启“每行一层”即 `layer_list=true`。提示词填写 3–6 个非空行，首行为补全后的背景，其余按从后到前的顺序写前景。此时行数决定层数。MCP 通过 `promptRequiredWhen` 标出这项条件。若实际层数一致，导出的 PSD 按堆叠顺序用每行文字命名。若层数不同则保留原有命名，不猜测对应关系。
+
 - Google（含 Batch）、Comfy 和 Runware 通过提示词要求按堆叠顺序返回补全后的背景、保持原位置和比例的透明前景。默认使用 high 思考强度。普通请求指定 PNG，Google Batch 不传输出 MIME。Google 和 Comfy 按图片响应顺序读取。Runware 主图为底层，其余图层读取 `outputs.layers[].url` 和 `zIndex`。
-- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/layer-decomposition`。发送 `image_url`、`num_layers`、可选 `prompt` 及分辨率、比例、思考强度、种子、审核容忍度和内嵌结果设置。按 `layers[].url` 顺序读取。
+- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/layer-decomposition`。发送 `image_url`、`num_layers`、可选 `prompt` 及分辨率、比例、思考强度、种子、审核容忍度和内嵌结果设置。逐层指定时使用 [`layers` 数组](https://fal.ai/models/google/nano-banana-3/layer-decomposition/api)，省略 `num_layers` 和 `prompt`。按 `layers[].url` 顺序读取。
 - 每组按一个创作结果交付。全画布图层采用归一化范围 `[0,0,1000,1000]`，尺寸必须相同，按原像素导出。支持最高 8192² 像素的画布，在指定目录下生成 `Lutri-<结果 ID>/composite.png` 和 `layers.psd`。8K 方图六层的未压缩 PSD 约 1.88 GB。OpenRouter 端点只声明单图输出，不提供此选项。
 
 ## 对象分割
