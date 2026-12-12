@@ -717,7 +717,7 @@ export default function App() {
                   <PromptField
                     draft={state.draft}
                     onChange={changeDraft}
-                    onWriters={() => setWriters(true)}
+                    onWriters={imageTask?.prompt === "none" ? undefined : () => setWriters(true)}
                     limit={imageTask ? undefined : combination.promptLimit}
                     usage={combination.measurePrompt?.(state.draft)}
                     regions={!!combination.regions}

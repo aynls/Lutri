@@ -83,6 +83,13 @@ export function References({
       <div className="references">
         {draft.references.map((reference, index) => {
           const asset = gallery.find((entry) => entry.asset.id === reference.assetId);
+          const marked = draft.parameters.object_segmentation && draft.parameters.marked_image;
+          const badge =
+            marked && index < 2
+              ? t(index === 0 ? "originalImage" : "markedImage")
+              : (targetId ? reference.id === targetId : primary && index === 0)
+                ? t("editTarget")
+                : undefined;
           return (
             <div className={`reference-item${asset ? "" : " missing"}`} key={reference.id}>
               <button
@@ -92,9 +99,7 @@ export function References({
                 onClick={() => onView(reference.assetId)}
               >
                 {asset ? <AssetImage entry={asset} thumbnail /> : <span className="missing-image">{t("missing")}</span>}
-                {(targetId ? reference.id === targetId : primary && index === 0) ? (
-                  <span className="reference-badge">{t("editTarget")}</span>
-                ) : null}
+                {badge && <span className="reference-badge">{badge}</span>}
               </button>
               <div className="reference-information">
                 <div className="reference-name">

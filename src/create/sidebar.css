@@ -392,3 +392,17 @@
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 10px;
 }
+.image-task-fields,
+.image-task-fields + .creation-mode-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.image-task-fields .field,
+.image-task-fields + .creation-mode-fields .field {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.image-task-fields [data-field="layerOutputDirectory"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}

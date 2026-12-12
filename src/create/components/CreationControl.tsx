@@ -13,7 +13,7 @@ export function CreationControl({ combination, draft, onChange }: FormProps) {
   return (
     <>
       {tasks && (
-        <section className="creation-mode-fields">
+        <section className="image-task-fields">
           <div className="field" data-field="imageTask">
             <label htmlFor={id}>{localize(label("Task", "任务", "タスク"))}</label>
             <Select

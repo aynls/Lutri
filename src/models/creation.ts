@@ -28,6 +28,7 @@ export function selectImageTask(draft: GenerationDraft, combination: ModelCombin
   for (const { field, value } of combination.imageTasks ?? [])
     if (parameters[field] === value) delete parameters[field];
   if (next) parameters[next.field] = next.value;
+  if (!next && combination.exclusiveDimensions && (parameters.width || parameters.height)) delete parameters.resolution;
   if (next?.resolutions && !next.resolutions.includes(String(parameters.resolution)))
     parameters.resolution = next.resolutions[0];
   return { ...draft, parameters };

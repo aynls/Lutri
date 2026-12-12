@@ -20,6 +20,7 @@ export const combination: ModelCombination = {
   id: model + ":comfy",
   provider: "comfy",
   protocol: "gemini",
+  exclusiveDimensions: true,
   fields,
   validate(draft) {
     const p = draft.parameters;

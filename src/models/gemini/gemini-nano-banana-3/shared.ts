@@ -30,11 +30,17 @@ export const ratios = [
 ];
 export const size = resolution(["1K", "2K", "4K", "8K"]);
 export const background = select("background", ["Background", "背景", "背景"], ["auto", "transparent", "opaque"]);
+background.optionLabels = {
+  ...background.optionLabels,
+  transparent: label("Transparent", "透明", "透明"),
+  opaque: label("Opaque", "不透明", "不透明"),
+};
 export const thinking = select(
   "thinking_level",
   ["Thinking level", "思考强度", "思考レベル"],
   ["minimal", "medium", "high"],
 );
+thinking.optionLabels = { ...thinking.optionLabels, minimal: label("Minimal", "最低", "最小") };
 export const search = [
   toggle("enable_web_search", ["Web search", "联网搜索", "ウェブ検索"]),
   toggle("enable_image_search", ["Image search", "图片搜索", "画像検索"]),

@@ -106,7 +106,7 @@ export function PromptField({
         className="prompt-editor"
         data-field="prompt"
         data-label={c("promptLimit")}
-        data-placeholder={t("promptPlaceholder")}
+        data-placeholder={usage?.placeholder ?? t("promptPlaceholder")}
         ref={input}
         contentEditable
         suppressContentEditableWarning

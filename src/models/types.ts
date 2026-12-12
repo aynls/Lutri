@@ -55,6 +55,7 @@ export interface DraftIssue {
 
 export interface PromptUsage {
   counter: string;
+  placeholder?: string;
   limits?: string;
   error?: string;
 }
@@ -160,6 +161,8 @@ export interface ModelCombination {
   groups?: ParameterGroup[];
   imageTasks?: ImageTask[];
   primaryReference?: boolean;
+  /** Explicit pixel dimensions replace both resolution and aspect ratio. */
+  exclusiveDimensions?: boolean;
   /** Opt-in creation intent. Native routes use the prompt as written. */
   creationControl?: "prompt" | "style" | "context" | "native";
   promptLimit?: { min?: number; max: number };

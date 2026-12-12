@@ -6,7 +6,7 @@ import { validateFields, values } from "../../shared";
 import { compileFalTask } from "./fal";
 import { targets } from "./shared";
 import type { CompileContext, FieldDefinition, ImageTask, ModelCombination } from "../../types";
-import { upscaleErrors, upscaleInputs, upscaleTask, upscaling } from "./upscale";
+import { clearUpscalePrompt, upscaleErrors, upscaleInputs, upscaleTask, upscaling } from "./upscale";
 import { mapKind, mapPrompt, perceptionTasks } from "./perception";
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
@@ -184,16 +184,34 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
           ? Math.max(1, targets(prompt).length)
           : combination.outputCount(p),
     measurePrompt(draft) {
+      const counter = String(draft.prompt.length);
+      if (upscaling(draft) && draft.prompt.trim()) {
+        const error = localize(clearUpscalePrompt);
+        return { counter, error, limits: error };
+      }
+      if (separating(draft))
+        return {
+          counter,
+          placeholder: localize(
+            label("Layer instructions (optional)", "图层拆分要求（可选）", "レイヤーの分け方（任意）"),
+          ),
+        };
       if (draft.parameters.instance_segmentation)
         return {
-          counter: String(draft.prompt.length),
-          limits: localize(label("Object category (optional)", "对象类别（可选）", "対象の種類（任意）")),
+          counter,
+          placeholder: localize(label("Object category (optional)", "对象类别（可选）", "対象の種類（任意）")),
+        };
+      if (mapKind(draft.parameters))
+        return {
+          counter,
+          placeholder: localize(label("Additional instructions (optional)", "补充要求（可选）", "追加の指示（任意）")),
         };
       if (!segmenting(draft)) return undefined;
       const count = targets(draft.prompt).length;
       const limit = provider === "fal" ? 10 : multiple ? undefined : 1;
       return {
         counter: limit ? `${count} / ${limit}` : String(count),
+        placeholder: localize(label("Describe the object to extract", "描述要提取的对象", "抽出する対象を入力")),
         limits: localize(
           multiple
             ? label("One object per line", "每行一个对象", "1行に1つの対象")

@@ -94,6 +94,7 @@ export const combination: ModelCombination = {
   id: model + ":runware",
   provider: "runware",
   protocol: "runware",
+  exclusiveDimensions: true,
   fields,
   promptLimit: { min: 3, max: 45000 },
   inputPolicy: { ...maskSupport.inputPolicy, maxBytes: 20 * 1024 * 1024, maskBytes: 20 * 1024 * 1024 },

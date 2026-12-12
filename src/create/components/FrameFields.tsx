@@ -30,7 +30,16 @@ export function FrameFields(props: FormProps & { fields: FieldDefinition[] }) {
   const custom = width && height ? "dimensions" : encoded ? encoded.key : undefined;
   const updateField = (key: string, next: typeof draft) => {
     const parameters = { ...next.parameters };
-    if (combination.provider === "runware") {
+    if (combination.exclusiveDimensions) {
+      if (key === "width" || key === "height") {
+        delete parameters.resolution;
+        delete parameters.aspect_ratio;
+      } else if (key === "resolution" || key === "aspect_ratio") {
+        setEditingCustom(false);
+        delete parameters.width;
+        delete parameters.height;
+      }
+    } else if (combination.provider === "runware") {
       if (["width", "height", "size"].includes(key)) delete parameters.resolution;
       if (key === "resolution" && parameters.resolution !== draft.parameters.resolution) {
         delete parameters.width;
@@ -45,14 +54,19 @@ export function FrameFields(props: FormProps & { fields: FieldDefinition[] }) {
     if (width && height) {
       delete next.width;
       delete next.height;
-      if (combination.provider === "runware") delete next.resolution;
+      if (combination.provider === "runware" && !combination.exclusiveDimensions) delete next.resolution;
     } else if (encoded) delete next[encoded.key];
     return next;
   };
-  const parametersFor = (w: number, h: number): Parameters =>
-    width && height
-      ? { ...clean(draft.parameters), width: w, height: h }
-      : { ...draft.parameters, [encoded!.key]: `${w}x${h}` };
+  const parametersFor = (w: number, h: number): Parameters => {
+    if (!width || !height) return { ...draft.parameters, [encoded!.key]: `${w}x${h}` };
+    const parameters = clean(draft.parameters);
+    if (combination.exclusiveDimensions) {
+      delete parameters.resolution;
+      delete parameters.aspect_ratio;
+    }
+    return { ...parameters, width: w, height: h };
+  };
   const presets = custom
     ? pairs.filter(([w, h]) => {
         if (

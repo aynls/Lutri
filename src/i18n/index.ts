@@ -67,6 +67,8 @@ const messages = {
   brushTool: ["Brush", "画笔", "ブラシ"],
   instanceTool: ["Select instance", "选取实例", "インスタンス選択"],
   instanceMap: ["Instance map", "实例分割图", "インスタンス分割図"],
+  originalImage: ["Original", "原图", "元画像"],
+  markedImage: ["Guide", "标注图", "マーク画像"],
   eraserTool: ["Eraser", "橡皮", "消しゴム"],
   rectangleTool: ["Rectangle", "矩形", "矩形"],
   undo: ["Undo", "撤销", "元に戻す"],

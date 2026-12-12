@@ -13,17 +13,17 @@ export const upscaleTask: ImageTask = {
 };
 
 export const upscaling = (draft: GenerationDraft) => draft.parameters.upscale === true;
+export const clearUpscalePrompt = label(
+  "Clear the prompt to upscale",
+  "云端超分需要清空提示词",
+  "超解像にはプロンプトを空にしてください",
+);
 
 export function upscaleErrors(draft: GenerationDraft) {
   const errors: string[] = [];
   if (!draft.references.length)
     errors.push(localize(label("Add an image to upscale", "请添加待放大的图片", "拡大する画像を追加してください")));
-  if (draft.prompt.trim())
-    errors.push(
-      localize(
-        label("Clear the prompt to upscale", "云端超分需要清空提示词", "超解像にはプロンプトを空にしてください"),
-      ),
-    );
+  if (draft.prompt.trim()) errors.push(localize(clearUpscalePrompt));
   return errors;
 }
 
