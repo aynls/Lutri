@@ -2,7 +2,7 @@ import type { GenerationDraft, Parameters } from "../domain/types";
 import { combinations, combinationById } from "../models";
 import type { CompileContext, ModelCombination } from "../models/types";
 import { initialDraft, validateFields } from "../models/shared";
-import { validateDraft } from "../models/validateDraft";
+import { draftIssues } from "../models/validateDraft";
 import { inlineData } from "../models/requests";
 import { submittedPrompt } from "../providers/submittedPrompt";
 import { b } from "./messages";
@@ -24,10 +24,16 @@ export function batchForm(combination: ModelCombination): ModelCombination {
 }
 
 export function validateBatchDraft(draft: GenerationDraft, requirePrompt = true, targets?: Map<string, string>) {
+  return [...new Set(batchDraftIssues(draft, requirePrompt, targets).map((issue) => issue.message))];
+}
+
+export function batchDraftIssues(draft: GenerationDraft, requirePrompt = true, targets?: Map<string, string>) {
   const combination = combinationById(draft.combinationId);
-  const errors = validateDraft(draft, batchRequestLimit, targets);
-  if (!combination.batch) errors.push(b("unsupported"));
-  if (requirePrompt && !draft.prompt.trim()) errors.push(b("promptRequired"));
+  const errors = draftIssues(draft, batchRequestLimit, targets);
+  if (!combination.batch)
+    errors.push({ code: "MODEL_MODE_UNSUPPORTED", path: "combinationId", message: b("unsupported") });
+  if (requirePrompt && !draft.prompt.trim())
+    errors.push({ code: "PROMPT_REQUIRED", path: "prompt", message: b("promptRequired") });
   for (const key of combination.batch?.unsupportedFields ?? []) {
     if (
       draft.parameters[key] !== undefined &&
@@ -35,7 +41,11 @@ export function validateBatchDraft(draft: GenerationDraft, requirePrompt = true,
       draft.parameters[key] !== "" &&
       draft.parameters[key] !== false
     )
-      errors.push(`${b("unavailableField")}: ${key}`);
+      errors.push({
+        code: "PARAMETER_UNAVAILABLE",
+        path: `parameters.${key}`,
+        message: `${b("unavailableField")}: ${key}`,
+      });
   }
   return errors;
 }

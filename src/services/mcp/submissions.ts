@@ -97,28 +97,12 @@ export const submissionTools = [
     z.strictObject({ creation: creationSchema, mode: executionMode.optional(), ...outputFields }),
     async (input) => {
       const mode = input.mode ?? "regular";
-      const checked = await checkCreation(input.creation, mode);
-      const issues: { code: string; message: string; assetIds?: string[] }[] = checked.issues.map((message) => ({
-        code: "INVALID_CREATION",
-        message,
-      }));
-      const missing = checked.assets.filter((asset) => !asset.available).map((asset) => asset.assetId);
-      if (missing.length)
-        issues.push({
-          code: "ASSET_UNAVAILABLE",
-          message: "Reference or mask images are missing.",
-          assetIds: missing,
-        });
-      if (!checked.credentialConfigured)
-        issues.push({
-          code: "CREDENTIAL_REQUIRED",
-          message: "Configure this provider in Lutri Settings before submitting.",
-        });
+      const { issues } = await checkCreation(input.creation, mode);
       try {
         await checkedOutput(mode, input);
       } catch (error) {
         if (!(error instanceof McpError)) throw error;
-        issues.push({ code: error.code, message: error.message });
+        issues.push({ code: error.code, path: "destination", message: error.message });
       }
       return success(issues.length ? { valid: false, issues } : { valid: true });
     },
@@ -145,11 +129,11 @@ export const submissionTools = [
         if (input.items.reduce((sum, item) => sum + (item.requestCount ?? 1), 0) > batchRequestLimit)
           throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
         const items = [];
-        for (const item of input.items)
+        for (const [index, item] of input.items.entries())
           items.push({
             id: crypto.randomUUID(),
             clientItemId: item.itemId,
-            draft: await requireCreation(item, "batch"),
+            draft: await requireCreation(item, "batch", `items.${index}`),
           });
         const output = await checkedOutput("batch", input);
         return submitCloudBatch({ items, output, mcpRequest: request });

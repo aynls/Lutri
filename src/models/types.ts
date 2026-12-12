@@ -43,6 +43,14 @@ export interface FieldDefinition {
 
 export type ModelIssue = string | { field: string; message: string };
 
+export interface DraftIssue {
+  code: string;
+  path: string;
+  message: string;
+  actual?: number;
+  maximum?: number;
+}
+
 export interface PromptUsage {
   counter: string;
   limits?: string;

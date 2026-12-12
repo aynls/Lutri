@@ -2,14 +2,15 @@ import { z } from "zod";
 import type { GenerationDraft, Parameters } from "../../domain/types";
 import { combinationById } from "../../models";
 import { initialDraft, maxRequestCount } from "../../models/shared";
-import { validateDraft } from "../../models/validateDraft";
-import { validateBatchDraft } from "../../batch/capabilities";
+import type { DraftIssue, FieldDefinition, ModelCombination } from "../../models/types";
+import { draftIssues } from "../../models/validateDraft";
+import { batchDraftIssues } from "../../batch/capabilities";
 import { missingPromptReferences } from "../../domain/references";
+import { parameterAssetIds } from "../parameterAssets";
 import { assetExists, native } from "../native";
 import { getState } from "../store";
 import { resolveOutputs } from "../outputs";
 import { identifier, McpError } from "./contracts";
-import type { FieldDefinition, ModelCombination } from "../../models/types";
 
 const coordinate = z.number().min(0).max(1000);
 const rectangle = z
@@ -151,23 +152,58 @@ export function creationDraft(input: CreationInput): GenerationDraft {
   };
 }
 
-export function creationIssues(input: CreationInput, mode: ExecutionMode): string[] {
-  const parameters = parametersSchema(modelById(input.combinationId)).safeParse(input.parameters ?? {});
-  if (!parameters.success)
-    return parameters.error.issues.map(({ path, message }) => `parameters.${path.join(".")}: ${message}`);
-  const draft = creationDraft(input);
+export interface CreationIssue extends DraftIssue {
+  assetIds?: string[];
+  allowed?: (string | number)[];
+}
+
+function creationIssues(input: CreationInput, draft: GenerationDraft, mode: ExecutionMode): CreationIssue[] {
   const combination = modelById(input.combinationId);
+  const parameters = parametersSchema(combination, mode).safeParse(input.parameters ?? {});
+  if (!parameters.success) {
+    return parameters.error.issues.flatMap((issue) => {
+      if (issue.code === "unrecognized_keys")
+        return issue.keys.map((key) => ({
+          code: "UNKNOWN_PARAMETER",
+          path: `parameters.${key}`,
+          message: `Unsupported parameter: ${key}`,
+        }));
+      const fieldError = issue.code === "invalid_union" ? issue.errors[0]?.[0] : issue;
+      return [
+        {
+          code: "INVALID_PARAMETER",
+          path: ["parameters", ...issue.path].join("."),
+          allowed:
+            fieldError?.code === "invalid_value"
+              ? fieldError.values.filter(
+                  (value): value is string | number => typeof value === "number" || typeof value === "string",
+                )
+              : undefined,
+          message: fieldError?.message ?? issue.message,
+        },
+      ];
+    });
+  }
   const issues =
-    mode === "batch" ? validateBatchDraft(draft) : validateDraft(draft, maxRequestCount(getState().preferences));
+    mode === "batch" ? batchDraftIssues(draft) : draftIssues(draft, maxRequestCount(getState().preferences));
   if (
     mode === "regular" &&
     !draft.prompt.trim() &&
     !draft.parameters.layer_decomposition &&
     !draft.parameters.structured_prompt
   )
-    issues.push("A prompt is required unless layer_decomposition or structured_prompt supplies the request.");
+    issues.push({
+      code: "PROMPT_REQUIRED",
+      path: "prompt",
+      message: "A prompt is required unless layer_decomposition or structured_prompt supplies the request.",
+    });
   const missing = missingPromptReferences(draft);
-  if (missing.length) issues.push(`Unknown prompt reference IDs: ${missing.join(", ")}`);
+  if (missing.length)
+    issues.push({
+      code: "UNKNOWN_REFERENCE",
+      path: "prompt",
+      message: `Unknown prompt reference IDs: ${missing.join(", ")}`,
+    });
   for (const field of combination.fields) {
     const value = input.parameters?.[field.key];
     if (
@@ -178,46 +214,63 @@ export function creationIssues(input: CreationInput, mode: ExecutionMode): strin
       field.visible &&
       !field.visible(draft)
     )
-      issues.push(`Parameter is unavailable for these inputs: ${field.key}`);
+      issues.push({
+        code: "PARAMETER_UNAVAILABLE",
+        path: `parameters.${field.key}`,
+        message: `Parameter is unavailable for these inputs: ${field.key}`,
+      });
   }
-  return [...new Set(issues)];
+  return issues;
 }
 
-export async function checkCreation(input: CreationInput, mode: ExecutionMode) {
-  const issues = creationIssues(input, mode);
+export async function checkCreation(input: CreationInput, mode: ExecutionMode, root = "creation") {
   const draft = creationDraft(input);
-  const ids = [
-    ...new Set([
-      ...draft.references.map((reference) => reference.assetId),
-      ...(draft.mask ? [draft.mask.assetId] : []),
-    ]),
-  ];
+  const issues: CreationIssue[] = creationIssues(input, draft, mode);
   if (
     draft.parameters.layer_decomposition === true &&
     draft.layerOutputDirectory &&
     !(await native<boolean>("layer_directory_available", { directory: draft.layerOutputDirectory }))
   )
-    issues.push("layerOutputDirectory must be an existing absolute folder.");
-  const assets = await Promise.all(ids.map(async (id) => ({ assetId: id, available: await assetExists(id) })));
+    issues.push({
+      code: "OUTPUT_DIRECTORY_UNAVAILABLE",
+      path: "layerOutputDirectory",
+      message: "layerOutputDirectory must be an existing absolute folder.",
+    });
+  const ids = [
+    ...new Set([
+      ...draft.references.map((reference) => reference.assetId),
+      ...(draft.mask ? [draft.mask.assetId] : []),
+      ...parameterAssetIds(draft.parameters),
+    ]),
+  ];
+  const missing = (await Promise.all(ids.map(async (id) => ((await assetExists(id)) ? [] : [id])))).flat();
+  if (missing.length)
+    issues.push({
+      code: "ASSET_UNAVAILABLE",
+      path: "",
+      message: "Referenced image assets are missing.",
+      assetIds: missing,
+    });
   const { provider } = modelById(input.combinationId);
-  const credentialConfigured = await native<boolean>("credential_present", { provider });
-  return {
-    draft,
-    issues,
-    assets,
-    credentialConfigured,
-  };
+  if (!(await native<boolean>("credential_present", { provider })))
+    issues.push({
+      code: "CREDENTIAL_REQUIRED",
+      path: "combinationId",
+      message: `Configure ${provider} in Lutri Settings before submitting.`,
+    });
+  return { draft, issues: issues.map((issue) => ({ ...issue, path: issue.path ? `${root}.${issue.path}` : root })) };
 }
 
-export async function requireCreation(input: CreationInput, mode: ExecutionMode) {
-  const checked = await checkCreation(input, mode);
-  if (checked.issues.length)
-    throw new McpError("INVALID_CREATION", "Correct the creation request before submitting.", checked.issues);
-  const missing = checked.assets.filter((asset) => !asset.available);
-  if (missing.length) throw new McpError("ASSET_UNAVAILABLE", "Reference or mask images are missing.", missing);
-  if (!checked.credentialConfigured)
-    throw new McpError("CREDENTIAL_REQUIRED", "Configure this provider in Lutri Settings before submitting.");
-  return checked.draft;
+export async function requireCreation(input: CreationInput, mode: ExecutionMode, root?: string) {
+  const { draft, issues } = await checkCreation(input, mode, root);
+  const first = issues[0];
+  if (first) {
+    const code = ["ASSET_UNAVAILABLE", "CREDENTIAL_REQUIRED", "MODEL_MODE_UNSUPPORTED"].includes(first.code)
+      ? first.code
+      : "INVALID_CREATION";
+    throw new McpError(code, first.message, issues);
+  }
+  return draft;
 }
 
 export async function checkedOutput(mode: ExecutionMode, options: z.infer<z.ZodObject<typeof outputFields>>) {

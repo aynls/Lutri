@@ -1,7 +1,7 @@
 import type { GenerationDraft, Json } from "../domain/types";
 import { compilePrompt } from "../domain/references";
 import { c } from "../create/messages";
-import type { ModelCombination } from "./types";
+import type { DraftIssue, ModelCombination } from "./types";
 
 export const creationMode = (draft: GenerationDraft) => draft.creationMode ?? "auto";
 
@@ -34,40 +34,55 @@ export function creationPrompt(
   return `${instruction}\n\n${prompt}`;
 }
 
-export function validateCreation(draft: GenerationDraft, combination: ModelCombination): string[] {
-  const errors: string[] = [];
+export function creationIssues(draft: GenerationDraft, combination: ModelCombination): DraftIssue[] {
+  const errors: DraftIssue[] = [];
+  const add = (code: string, path: string, message: string) => errors.push({ code, path, message });
   if (!combination.creationControl) {
-    if (draft.creationMode !== undefined || draft.editTargetId !== undefined) errors.push(c("unsupportedCreationMode"));
+    if (draft.creationMode !== undefined || draft.editTargetId !== undefined)
+      add(
+        "CREATION_MODE_UNSUPPORTED",
+        draft.creationMode ? "creationMode" : "editTargetId",
+        c("unsupportedCreationMode"),
+      );
     return errors;
   }
   const mode = creationMode(draft);
-  if (!["auto", "generate", "edit"].includes(mode)) errors.push(c("creationMode"));
+  if (!["auto", "generate", "edit"].includes(mode)) add("INVALID_CREATION_MODE", "creationMode", c("creationMode"));
   if (mode === "edit" && (!draft.editTargetId || !draft.references.some((ref) => ref.id === draft.editTargetId)))
-    errors.push(c("chooseEditTarget"));
-  if (mode === "generate" && draft.mask) errors.push(c("maskNeedsEdit"));
-  if (draft.mask && draft.mask.referenceId !== editTargetId(draft, combination)) errors.push(c("maskTargetMismatch"));
+    add("EDIT_TARGET_REQUIRED", "editTargetId", c("chooseEditTarget"));
+  if (mode === "generate" && draft.mask) add("MASK_REQUIRES_EDIT", "creationMode", c("maskNeedsEdit"));
+  else if (draft.mask && draft.mask.referenceId !== editTargetId(draft, combination))
+    add("MASK_TARGET_MISMATCH", "mask.referenceId", c("maskTargetMismatch"));
   if (combination.creationControl === "style") {
     const editing = mode !== "generate" && (mode === "edit" || draft.references.length > 0);
-    if (editing && draft.references.length !== 1) errors.push(c("singleEditImage"));
-    if (!editing && draft.references.length && draft.parameters.style_id) errors.push(c("styleInputConflict"));
-    if (editing && (draft.parameters.style_id || draft.parameters.style_match)) errors.push(c("styleNeedsGenerate"));
+    if (editing && draft.references.length !== 1) add("SINGLE_EDIT_IMAGE_REQUIRED", "references", c("singleEditImage"));
+    if (!editing && draft.references.length && draft.parameters.style_id)
+      add("STYLE_INPUT_CONFLICT", "parameters.style_id", c("styleInputConflict"));
+    if (editing && (draft.parameters.style_id || draft.parameters.style_match))
+      add("STYLE_REQUIRES_GENERATE", "creationMode", c("styleNeedsGenerate"));
   }
   if (combination.creationControl === "context") {
     const context = draft.parameters.context;
-    if (context !== undefined && !Array.isArray(context)) errors.push(c("invalidImageContext"));
+    if (context !== undefined && !Array.isArray(context))
+      add("INVALID_IMAGE_CONTEXT", "parameters.context", c("invalidImageContext"));
     const contextImages = Array.isArray(context)
       ? context.filter((part) => part && typeof part === "object" && !Array.isArray(part) && part.type === "image")
           .length
       : 0;
-    if (draft.references.length + contextImages > combination.maxReferences) errors.push(c("tooMany"));
+    if (draft.references.length + contextImages > combination.maxReferences)
+      add("CONTEXT_LIMIT_EXCEEDED", "parameters.context", c("tooMany"));
   }
   if (
     combination.promptLimit &&
     creationPrompt(draft, compilePrompt(draft, draft.references), combination.creationControl).length >
       combination.promptLimit.max
   )
-    errors.push(`${c("promptLimit")}: ≤ ${combination.promptLimit.max}`);
+    add("PROMPT_LIMIT_EXCEEDED", "prompt", `${c("promptLimit")}: ≤ ${combination.promptLimit.max}`);
   return errors;
+}
+
+export function validateCreation(draft: GenerationDraft, combination: ModelCombination) {
+  return creationIssues(draft, combination).map((issue) => issue.message);
 }
 
 /** Shared intent handling; each combination retains its own native request compiler. */

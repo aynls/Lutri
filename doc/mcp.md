@@ -43,7 +43,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 1. 调用 `list_models` 选择组合，再调用 `get_model` 获取该组合的参数。`mode` 为 `regular` 或 `batch`。凭据存在只表示已保存密钥，不保证供应商接受请求。
 2. 通过 `find_assets` 查找图库图片，或通过 `import_image` 导入素材。按需调用 `get_image` 查看内容。
-3. 构造 `creation`，调用 `validate_creation`。请求通过时返回 `valid: true`。校验失败时，`valid: false` 附带 `issues`，其中包括错误码、消息和涉及的素材 ID。校验范围包括参数、素材、凭据和输出目录。
+3. 构造 `creation`，调用 `validate_creation`。校验范围包括参数、素材、凭据和输出目录。校验失败时，`valid: false` 附带 `issues`，每项包含 `code`、`path` 和 `message`，按需附带 `assetIds`、`allowed` 或 `actual`、`maximum`。例如 `REFERENCE_LIMIT_EXCEEDED` 指向 `creation.references`。批处理提交时路径以 `items.0` 等条目位置开头。
 4. 使用新的 `requestId` 调用 `generate`，或把多个创作条目放入 `submit_batch.items`。
 5. 普通创作返回 `batchId` 和 `taskIds`。使用 `get_task` 查询任务，进行中的任务会返回建议的 `pollAfterMs`。云端批处理返回 `batchId` 和 `taskCount`。使用 `list_tasks({ batchId })` 获取任务 ID，按需为一个未完成任务调用 `resume_task`，再用 `get_batch` 查看刷新后的进度。
 
