@@ -7,6 +7,7 @@ import type {
   Json,
 } from "../domain/types";
 import { combinationById } from "../models";
+import { c } from "../create/messages";
 import { request } from "../models/shared";
 import { prepareCompileContext } from "../create/prepareInputs";
 import { assetExists, commit, native } from "../services/native";
@@ -144,6 +145,12 @@ async function validateWorkspaceItems(items: BatchDraftItem[], directory?: strin
   const issues: Record<string, string[]> = {};
   for (const item of items) {
     const errors = validateBatchDraft(item.draft);
+    if (
+      item.draft.parameters.layer_decomposition &&
+      item.draft.layerOutputDirectory &&
+      !(await native<boolean>("layer_directory_available", { directory: item.draft.layerOutputDirectory }))
+    )
+      errors.push(c("layerDirectoryUnavailable"));
     const combination = combinationById(item.draft.combinationId);
     if (!credentials.get(combination.provider)) errors.push(`${combination.provider}: ${b("credentials")}`);
     const ids = [

@@ -28,7 +28,7 @@ import { deletingTaskIds } from "./taskLocks";
 import { submittedPrompt } from "../providers/submittedPrompt";
 import { editTargetId, orderedCreationDraft, validateCreation } from "../models/creation";
 import { resolveOutputs, type OutputOptions } from "./outputs";
-import { validateLayerSources } from "../providers/layers";
+import { fullCanvasResult, validateLayerSources } from "../providers/layers";
 
 const running = new Set<string>();
 const providerBlockedUntil = new Map<string, number>();
@@ -151,6 +151,8 @@ export async function receive(
 ): Promise<void> {
   const combination = combinationById(currentTask.draft.combinationId);
   if (!complete && combination.deferPartialResults?.(currentTask.draft.parameters)) return;
+  if (complete && combination.layerDecomposition?.fullCanvas && currentTask.draft.parameters.layer_decomposition)
+    images = fullCanvasResult(images);
   const task = structuredClone(currentTask);
   if (complete && task.draft.parameters.layer_decomposition === true && !images.length && !failures?.length)
     throw new Error(c("invalidLayerResult"));
@@ -490,10 +492,12 @@ async function runTask(id: string, action: TaskExecution) {
         await saveTask({ ...task });
         await queryTask(task, combination, async (refreshed) => {
           if (!refreshed.done) return true;
+          const images =
+            combination.layerDecomposition?.fullCanvas && task.draft.parameters.layer_decomposition
+              ? fullCanvasResult(refreshed.images)
+              : refreshed.images;
           for (const result of task.results) {
-            const remote = refreshed.images.find(
-              (image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId,
-            );
+            const remote = images.find((image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId);
             if (!result.assetId && remote && (remote.url || remote.layerSources)) {
               const previous = [result.url, ...(result.layerSources ?? []).map((source) => source.url)].filter(
                 (url): url is string => !!url?.startsWith("staged:"),

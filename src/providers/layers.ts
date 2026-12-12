@@ -1,6 +1,30 @@
 import type { Json, LayerSource } from "../domain/types";
 import { array, object, string } from "./transport";
 import { resultUrl } from "./media";
+import type { RemoteImage } from "./results";
+
+/** Gemini and fal return registered images in stack order. Runware supplies explicit z-indices. */
+export function fullCanvasResult(images: RemoteImage[]): RemoteImage[] {
+  if (!images.length || images.some((image) => image.error)) return images;
+  const first = images[0];
+  const sources = first.layerSources ?? images.map((image, zIndex) => ({ url: image.url ?? "", zIndex }));
+  if (sources.length < 3 || sources.length > 6 || (first.layerSources && images.length !== 1))
+    return [{ remoteId: "layers:0" }];
+  const layers = sources.map((source, index) => ({
+    ...source,
+    zIndex: source.zIndex === -1 ? index : source.zIndex,
+    normalizedBounds: [0, 0, 1000, 1000],
+  }));
+  return [
+    {
+      ...first,
+      remoteId: "layers:0",
+      url: layers.find((layer) => layer.zIndex === 0)?.url,
+      mediaType: "image/png",
+      layerSources: layers,
+    },
+  ];
+}
 
 export function layerSource(raw: Json, base = false): LayerSource {
   const value = object(raw);

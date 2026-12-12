@@ -129,10 +129,15 @@ export interface ModelCombination {
   label: string;
   provider: ProviderId;
   protocol: Protocol;
-  batch?: { protocol: "google" | "openai"; unsupportedFields?: string[] };
+  batch?: {
+    protocol: "google" | "openai";
+    unsupportedFields?: string[];
+    prepare?: (context: CompileContext) => CompileContext;
+  };
   maxReferences: number;
   referenceLimit?: (draft: GenerationDraft) => number;
-  layerDecomposition?: { maxLayers: number };
+  /** maxLayers counts foreground layers, excluding the base. */
+  layerDecomposition?: { maxLayers: number; fullCanvas?: boolean };
   mask?: "alpha" | "white" | "black";
   /** Relative aspect-ratio tolerance for masks. Omit to require identical pixel dimensions. */
   maskAspectRatioTolerance?: number;

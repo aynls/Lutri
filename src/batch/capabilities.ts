@@ -32,7 +32,7 @@ export function batchDraftIssues(draft: GenerationDraft, requirePrompt = true, t
   const errors = draftIssues(draft, batchRequestLimit, targets);
   if (!combination.batch)
     errors.push({ code: "MODEL_MODE_UNSUPPORTED", path: "combinationId", message: b("unsupported") });
-  if (requirePrompt && !draft.prompt.trim())
+  if (requirePrompt && !draft.prompt.trim() && !draft.parameters.layer_decomposition)
     errors.push({ code: "PROMPT_REQUIRED", path: "prompt", message: b("promptRequired") });
   for (const key of combination.batch?.unsupportedFields ?? []) {
     if (
@@ -72,6 +72,7 @@ export function transferDraft(current: GenerationDraft, next: ModelCombination, 
     creationMode: next.creationControl ? (current.creationMode ?? base.creationMode) : undefined,
     editTargetId: next.creationControl ? current.editTargetId : undefined,
     mask: current.mask,
+    layerOutputDirectory: parameters.layer_decomposition ? current.layerOutputDirectory : undefined,
     regions: current.regions,
   };
   return draft;
@@ -83,6 +84,7 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
     return { endpoint: new URL(request.url).pathname, body: request.body!, prompt: submittedPrompt(request) };
   }
   if (combination.batch?.protocol !== "google") throw new Error(b("unsupported"));
+  context = combination.batch.prepare?.(context) ?? context;
   const p = values(combination.fields, context.draft);
   const images = context.images.map((image, index) => ({
     inlineData: inlineData(image),

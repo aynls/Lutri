@@ -56,3 +56,13 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - `outputFormat` 可选 JPG、PNG、WEBP、SVG。透明背景未选格式时发送 PNG。SVG 和蒙版限 1K、2K 预设，SVG 不能配合搜索或蒙版。
 
 本页记录 Lutri 创作板块的图像请求。未接入专用超分、分层、分割、视频和 PDF 输入任务。
+
+## 图层拆分
+
+[Google 分层说明](https://ai.google.dev/gemini-api/docs/image-generation#layer-decomposition) · [fal 分层契约](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/layer-decomposition&expand=openapi-3.0) · [Runware 输出](https://runware.ai/docs/models/google-gemini-nano-banana-3)
+
+开启 `layer_decomposition` 后，提供一张源图和输出目录。可用提示词描述分组，`num_layers` 取 3–6（默认 4，含背景）。不使用蒙版、透明背景强制选项或多图数量。建议选择与源图一致的宽高比。模型可能重绘背景，实际图层数以返回为准，多个输出可能分别计费。
+
+- Google（含 Batch）、Comfy 和 Runware 通过提示词要求按堆叠顺序返回补全后的背景、保持原位置和比例的透明前景。默认使用 high 思考强度。普通请求指定 PNG，Google Batch 不传输出 MIME。Google 和 Comfy 按图片响应顺序读取。Runware 主图为底层，其余图层读取 `outputs.layers[].url` 和 `zIndex`。
+- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/layer-decomposition`。发送 `image_url`、`num_layers`、可选 `prompt` 及分辨率、比例、思考强度、种子、审核容忍度和内嵌结果设置。按 `layers[].url` 顺序读取。
+- 每组按一个创作结果交付。全画布图层采用归一化范围 `[0,0,1000,1000]`，复用现有图层导出，在指定目录下生成 `Lutri-<结果 ID>/composite.png` 和 `layers.psd`。OpenRouter 端点只声明单图输出，不提供此选项。
