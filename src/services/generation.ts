@@ -519,6 +519,9 @@ async function runTask(id: string, action: TaskExecution) {
       );
       const references = available.filter((item) => item.exists).map((item) => item.reference);
       const missingIds = new Set(available.filter((item) => !item.exists).map((item) => item.reference.id));
+      // Only the desktop submission flow can confirm proceeding with missing references.
+      if (missingIds.size && getState().batches.find((batch) => batch.id === task.batchId)?.origin === "mcp")
+        throw new Error(`${t("missing")}: ${[...missingIds].join(", ")}`);
       const sourceId = editTargetId(task.draft, combination);
       if (sourceId && missingIds.has(sourceId)) throw new Error(c("chooseEditTarget"));
       const executionDraft = {
