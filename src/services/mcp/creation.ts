@@ -27,9 +27,9 @@ export const creationSchema = z.strictObject({
   combinationId: identifier.describe("Model/provider combination from list_models."),
   prompt: z.string().optional().describe("Use [[ref:REFERENCE_ID]] to refer to an image by its reference id."),
   creationMode: z
-    .enum(["generate", "edit"])
+    .enum(["generate", "edit", "auto"])
     .optional()
-    .describe("For models with creation control; defaults to generate. Edit requires editTargetId."),
+    .describe("Only with creation control. Default generate. Edit requires editTargetId. Auto uses the first image as source when present."),
   editTargetId: identifier.optional().describe("The references[].id of the image to edit, not its assetId."),
   parameters: z
     .record(z.string(), z.json())

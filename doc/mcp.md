@@ -72,7 +72,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 每个参考图包含 `id` 与 `assetId`。`assetId` 是持久图片身份；`id` 是本次请求中唯一的参考身份，只允许字母、数字、下划线和连字符。同一资产可以通过不同参考身份多次出现。`name` 为可选别名。逐图 `purpose` 不对外暴露。
 
-提示词通过 `[[ref:REFERENCE_ID]]` 引用图片。编辑模式使用 `creationMode: "edit"` 并指定 `editTargetId`，该值是参考身份。支持创作模式的组合默认采用 `generate`；不支持该能力的组合应省略模式字段。
+提示词通过 `[[ref:REFERENCE_ID]]` 引用图片。支持创作模式的组合默认采用 `generate`。使用 `edit` 时须将 `editTargetId` 设为参考身份。使用 `auto` 时由输入决定生成或编辑，有参考图时以首图作为来源，不额外添加生成或编辑指令。不支持该能力的组合应省略模式字段。
 
 区域包含 `id`、`description`，以及可选的 `operation`、`referenceId`、`source`、`target`。`operation` 为 `place`、`move`、`anchor` 或 `remove`。矩形格式为 `[top, left, bottom, right]`，坐标归一化为 0–1000，必须满足上小于下、左小于右。来源区域必须绑定参考身份。每个区域必须具有目标区域，或同时具有来源区域与参考身份。支持 Seedream 区域的组合可用 `targetReferenceId` 将目标区域绑定到指定参考图。
 
