@@ -91,17 +91,7 @@ async fn source_bytes(store: &Store, client: &reqwest::Client, url: &str) -> Res
     if url.starts_with("data:") {
         return assets::decode_data_url(url);
     }
-    client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?
-        .bytes()
-        .await
-        .map(|bytes| bytes.to_vec())
-        .map_err(|e| e.to_string())
+    assets::download_image(client, url).await
 }
 
 fn encode_png(image: &DynamicImage) -> Result<Vec<u8>, String> {

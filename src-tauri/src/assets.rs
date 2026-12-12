@@ -209,6 +209,47 @@ pub fn mask_save(store: tauri::State<Store>, data_url: String) -> Result<Value, 
     )
 }
 
+// Report the host and transport cause without copying signed URLs into diagnostics.
+fn download_error(error: reqwest::Error) -> String {
+    use std::error::Error;
+    let host = error
+        .url()
+        .and_then(|url| url.host_str())
+        .unwrap_or_default()
+        .to_owned();
+    let mut source = error.source();
+    let mut cause = None;
+    while let Some(inner) = source {
+        if let Some(io) = inner.downcast_ref::<std::io::Error>() {
+            cause = Some(io.kind().to_string());
+        }
+        source = inner.source();
+    }
+    if error.is_timeout() {
+        cause = Some(std::io::ErrorKind::TimedOut.to_string());
+    }
+    let message = error.without_url().to_string();
+    [Some(host), Some(message), cause]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub(crate) async fn download_image(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(download_error)?
+        .bytes()
+        .await
+        .map(|bytes| bytes.to_vec())
+        .map_err(download_error)
+}
+
 #[tauri::command]
 pub async fn asset_import(
     store: tauri::State<'_, Store>,
@@ -220,17 +261,7 @@ pub async fn asset_import(
     let bytes = match (path, data_url, url) {
         (Some(path), _, _) => std::fs::read(path).map_err(|e| e.to_string())?,
         (_, Some(data), _) => decode_data_url(&data)?,
-        (_, _, Some(url)) => reqwest::Client::new()
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .error_for_status()
-            .map_err(|e| e.to_string())?
-            .bytes()
-            .await
-            .map_err(|e| e.to_string())?
-            .to_vec(),
+        (_, _, Some(url)) => download_image(&reqwest::Client::new(), &url).await?,
         _ => return Err("Image source required".into()),
     };
     save_asset(&store, &bytes, "imported", staged == Some(true))
@@ -250,17 +281,7 @@ pub async fn asset_download(store: tauri::State<'_, Store>, url: String, result_
     } else if url.starts_with("data:") {
         decode_data_url(&url)?
     } else {
-        reqwest::Client::new()
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .error_for_status()
-            .map_err(|e| e.to_string())?
-            .bytes()
-            .await
-            .map_err(|e| e.to_string())?
-            .to_vec()
+        download_image(&reqwest::Client::new(), &url).await?
     };
     let result = save_generated_with_id(&store, &bytes, result_id)?;
     if let Some(id) = url.strip_prefix("staged:") {
