@@ -55,7 +55,14 @@ export function creationIssues(draft: GenerationDraft, combination: ModelCombina
     add("MASK_TARGET_MISMATCH", "mask.referenceId", c("maskTargetMismatch"));
   if (combination.creationControl === "style") {
     const editing = mode !== "generate" && (mode === "edit" || draft.references.length > 0);
-    if (editing && draft.references.length !== 1) add("SINGLE_EDIT_IMAGE_REQUIRED", "references", c("singleEditImage"));
+    if (editing && draft.references.length !== 1)
+      errors.push({
+        code: "SINGLE_EDIT_IMAGE_REQUIRED",
+        path: "references",
+        message: c("singleEditImage"),
+        maximum: 1,
+        actual: draft.references.length,
+      });
     if (!editing && draft.references.length && draft.parameters.style_id)
       add("STYLE_INPUT_CONFLICT", "parameters.style_id", c("styleInputConflict"));
     if (editing && (draft.parameters.style_id || draft.parameters.style_match))
@@ -90,6 +97,10 @@ export function withCreationControl(combination: ModelCombination): ModelCombina
   if (!combination.creationControl) return combination;
   return {
     ...combination,
+    referenceLimit:
+      combination.creationControl === "style"
+        ? (draft) => (creationMode(draft) === "generate" ? combination.maxReferences : 1)
+        : combination.referenceLimit,
     compile(context) {
       const errors = validateCreation(context.draft, combination);
       if (errors.length) throw new Error(errors.join("\n"));

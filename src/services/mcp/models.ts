@@ -9,7 +9,7 @@ import { creationMode, executionMode, modelById, parametersSchema } from "./crea
 const documents = import.meta.glob<string>("/doc/model/**/*.md", { query: "?raw", import: "default" });
 
 function referenceCapacity(combination: ModelCombination, mode?: z.infer<typeof creationMode>, masked = false) {
-  if (!combination.referenceLimit) return combination.maxReferences;
+  if (!combination.referenceLimit || (!mode && !masked)) return combination.maxReferences;
   const draft = initialDraft(combination);
   if (combination.creationControl) draft.creationMode = mode ?? "edit";
   if (masked) draft.mask = { referenceId: "source", assetId: "mask" };

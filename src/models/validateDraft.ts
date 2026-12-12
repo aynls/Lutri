@@ -52,7 +52,7 @@ export function draftIssues(draft: GenerationDraft, maxRequests: number, targets
       message: `${t("requestCount")} ≤ ${maxRequests}`,
     });
   const maxReferences = referenceLimit(combination, draft);
-  if (draft.references.length > maxReferences)
+  if (draft.references.length > maxReferences && !errors.some((issue) => issue.code === "SINGLE_EDIT_IMAGE_REQUIRED"))
     errors.push({
       code: "REFERENCE_LIMIT_EXCEEDED",
       path: "references",
