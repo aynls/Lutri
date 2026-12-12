@@ -23,13 +23,15 @@ export const outputFields = {
     .optional()
     .describe("Existing absolute folder. Enables autoSave unless autoSave is false."),
 };
+export const creationMode = z.enum(["generate", "edit", "auto"]);
 export const creationSchema = z.strictObject({
   combinationId: identifier.describe("Model/provider combination from list_models."),
   prompt: z.string().optional().describe("Use [[ref:REFERENCE_ID]] to refer to an image by its reference id."),
-  creationMode: z
-    .enum(["generate", "edit", "auto"])
+  creationMode: creationMode
     .optional()
-    .describe("Only with creation control. Default generate. Edit requires editTargetId. Auto uses the first image as source when present."),
+    .describe(
+      "Only with creation control. Default generate. Edit requires editTargetId. Auto uses the first image as source when present.",
+    ),
   editTargetId: identifier.optional().describe("The references[].id of the image to edit, not its assetId."),
   parameters: z
     .record(z.string(), z.json())
@@ -74,7 +76,9 @@ export const creationSchema = z.strictObject({
   mask: z
     .strictObject({ assetId: identifier, referenceId: identifier })
     .optional()
-    .describe("Mask asset and the reference id it applies to."),
+    .describe(
+      "Black-and-white mask: white edits, black preserves. Bind to the edit target or first input. Lutri converts to provider format.",
+    ),
   inputPreparation: z
     .strictObject({ maxEdge: z.number().int().min(256).max(8192) })
     .optional()

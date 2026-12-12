@@ -35,7 +35,9 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 分页参数为 `limit`（1–100）和 `offset`（从 0 开始）。模型列表默认每页 5 个型号，任务和资产默认每页 20 项。响应中的 `nextOffset` 为下一页偏移，`null` 表示没有下一页。
 
-`list_models` 的每个型号包含 `name` 和 `providers`。`providers` 的键是供应商 ID，值是用于 `get_model` 和创作请求的 `combinationId`。默认只列出已保存凭据的供应商，传入 `configuredOnly: false` 可浏览完整目录。
+`list_models` 的每个型号包含模型标识 `model`、显示名 `name` 和 `providers`。后者的键是供应商 ID，值是用于 `get_model` 和创作请求的 `combinationId`。默认只列出已保存凭据的供应商，传入 `configuredOnly: false` 可浏览完整目录。筛选在按型号分组前逐组合执行。例如 `{"creationMode":"edit","minReferences":2,"supportsMask":true,"supportsRegions":true}` 查找支持显式编辑、区域和蒙版，带蒙版时仍能接收至少两张参考图的组合。
+
+`get_model.capabilities` 给出可选创作模式、控制方式、参考图数量上限、蒙版尺寸要求、区域控制方式及批处理和分层能力。`creationModes` 为空时省略 `creationMode` 和 `editTargetId`。蒙版与区域不支持时返回 `null`。蒙版使用白色表示编辑、黑色表示保留，Lutri 自动转换为供应商格式。`aspectRatioTolerance` 为相对误差，0 表示宽高比须相等。具体输入的限制以 `validate_creation` 为准。
 
 ## 创作流程
 
