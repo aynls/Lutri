@@ -30,6 +30,7 @@ export const combination: ModelCombination = {
   },
   compile(context) {
     const p = values(fields, context.draft);
+    const svg = context.draft.parameters.svg_layering === true;
     const imageSize = p.width ? `${p.width}x${p.height}` : p.resolution;
     return request("comfy", "https://api.comfy.org/v2/models/vertexai/gemini-nano-banana-pro-3", {
       contents: [
@@ -40,8 +41,9 @@ export const combination: ModelCombination = {
       ],
       ...(p.system_prompt ? { systemInstruction: { parts: [{ text: p.system_prompt }] } } : {}),
       generationConfig: {
-        responseModalities: ["IMAGE"],
+        responseModalities: svg ? ["TEXT", "IMAGE"] : ["IMAGE"],
         imageConfig: {
+          ...(svg ? { task: "SVG_LAYERING" } : {}),
           ...(p.aspect_ratio ? { aspectRatio: p.aspect_ratio } : {}),
           ...(imageSize ? { imageSize } : {}),
           ...(p.background ? { background: String(p.background).toUpperCase() } : {}),

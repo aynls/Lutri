@@ -7,6 +7,8 @@ import type { CompileContext, FieldDefinition, ImageTask, ModelCombination } fro
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
 const segmenting = (draft: GenerationDraft) => draft.parameters.object_segmentation === true;
+const vectorizing = (draft: GenerationDraft) =>
+  draft.parameters.svg_layering === true || draft.parameters.outputFormat === "SVG";
 const taskFields = new Set([
   "aspect_ratio",
   "resolution",
@@ -67,11 +69,19 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     value: true,
     label: label("Extract objects", "对象分割", "オブジェクト抽出"),
   });
-  const controls: FieldDefinition[] = imageTasks.map(({ field, label }) => ({
-    key: field,
-    label,
-    kind: "toggle",
-  }));
+  if (provider !== "openrouter")
+    imageTasks.push({
+      field: provider === "runware" ? "outputFormat" : "svg_layering",
+      value: provider === "runware" ? "SVG" : true,
+      label: label("Layered SVG", "分层 SVG", "レイヤー付き SVG"),
+    });
+  const controls: FieldDefinition[] = imageTasks
+    .filter((task) => task.value === true)
+    .map(({ field, label }) => ({
+      key: field,
+      label,
+      kind: "toggle",
+    }));
   if (layers)
     controls.push({
       ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
@@ -95,25 +105,27 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       visible: segmenting,
     },
   );
-  const fields = [
-    ...controls,
-    ...combination.fields.map((field) =>
-      taskFields.has(field.key)
-        ? field
-        : {
-            ...field,
-            visible: (draft: GenerationDraft) =>
-              !separating(draft) && !segmenting(draft) && (!field.visible || field.visible(draft)),
-          },
-    ),
-  ];
+  const providerFields = combination.fields.map((field) => ({
+    ...field,
+    visible(draft: GenerationDraft) {
+      if (field.visible && !field.visible(draft)) return false;
+      if (separating(draft) || segmenting(draft)) return taskFields.has(field.key);
+      if (vectorizing(draft))
+        return taskFields.has(field.key) || ["system_prompt", "outputFormat", "numberResults"].includes(field.key);
+      return true;
+    },
+  }));
+  const fields = [...controls, ...providerFields];
 
   function prepare(context: CompileContext): CompileContext {
-    if (!separating(context.draft) && !segmenting(context.draft)) return context;
-    const { num_layers, layer_decomposition, object_segmentation, placement, marked_image, ...parameters } = values(
-      fields,
-      context.draft,
-    );
+    const { draft } = context;
+    const parameters = values(providerFields, draft);
+    if (vectorizing(draft)) {
+      if (provider !== "runware") parameters.svg_layering = true;
+      return { ...context, draft: { ...draft, parameters } };
+    }
+    if (!separating(draft) && !segmenting(draft)) return context;
+    const { num_layers, layer_decomposition, object_segmentation, placement, marked_image } = values(controls, draft);
     if (layer_decomposition) parameters.thinking_level ??= "high";
     if (object_segmentation) parameters.background = "transparent";
     if (provider === "runware") parameters.outputFormat = "PNG";
@@ -141,7 +153,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       segmenting(draft) ? (draft.parameters.marked_image ? 2 : 1) : combination.maxReferences,
     batch: combination.batch ? { ...combination.batch, prepare } : undefined,
     outputCount: (p, prompt = "") =>
-      p.layer_decomposition
+      p.layer_decomposition || p.svg_layering
         ? 1
         : p.object_segmentation
           ? Math.max(1, targets(prompt).length)
@@ -161,11 +173,17 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       };
     },
     validate(draft) {
-      if (!separating(draft) && !segmenting(draft))
+      if (!separating(draft) && !segmenting(draft) && !vectorizing(draft))
         return [...validateFields(controls, draft), ...combination.validate(draft)];
       const errors = validateFields(fields, draft);
       if (imageTasks.filter(({ field, value }) => draft.parameters[field] === value).length > 1)
         errors.push(localize(label("Choose one task", "请选择一种任务", "タスクを1つ選択してください")));
+      if (vectorizing(draft)) {
+        const min = combination.promptLimit?.min ?? 1;
+        if (draft.prompt.trim().length < min) errors.push(`${c("promptLimit")}: ≥ ${min}`);
+        if (provider === "runware" && ["4K", "8K"].includes(String(draft.parameters.resolution)))
+          errors.push("SVG: 1K, 2K");
+      }
       if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
       if (segmenting(draft)) {
         const count = targets(draft.prompt).length;
@@ -198,15 +216,26 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       return errors;
     },
     compile(context) {
-      if (!separating(context.draft) && !segmenting(context.draft)) return combination.compile(context);
+      if (!separating(context.draft) && !segmenting(context.draft) && !vectorizing(context.draft))
+        return combination.compile(context);
       if (provider === "fal") {
-        const { layer_decomposition, object_segmentation, marked_image, ...params } = values(fields, context.draft);
+        const params = values(providerFields, context.draft);
+        const { layer_decomposition, object_segmentation, marked_image, placement, num_layers } = values(
+          controls,
+          context.draft,
+        );
         const prompt = context.prompt;
+        if (vectorizing(context.draft))
+          return request("fal", "https://queue.fal.run/google/nano-banana-3/svg-layering", {
+            ...params,
+            prompt,
+            ...(context.images.length ? { image_urls: context.images } : {}),
+          });
         const endpoint = layer_decomposition ? "layer-decomposition" : "segment";
         return request("fal", "https://queue.fal.run/google/nano-banana-3/" + endpoint, {
           ...params,
           image_url: context.images[0],
-          ...(object_segmentation ? { objects: targets(prompt) } : { prompt }),
+          ...(object_segmentation ? { objects: targets(prompt), placement } : { prompt, num_layers }),
           ...(marked_image ? { marked_image_url: context.images[1] } : {}),
         });
       }

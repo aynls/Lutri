@@ -459,7 +459,7 @@ async function consumeResult(group: CloudBatchGroup, taskIds: Set<string>, raw: 
   if (!body) return b("incomplete");
   let images;
   try {
-    images = imageResults(group.provider === "openai" ? "images" : "gemini", body);
+    images = imageResults(group.provider === "openai" ? "images" : "gemini", body, task.draft);
   } catch (error) {
     return sanitizeDiagnostic(error);
   }

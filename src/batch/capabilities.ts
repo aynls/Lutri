@@ -105,6 +105,7 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
       generationConfig: {
         responseModalities: ["TEXT", "IMAGE"],
         imageConfig: {
+          ...(p.svg_layering ? { task: "SVG_LAYERING" } : {}),
           ...(p.aspect_ratio ? { aspectRatio: p.aspect_ratio } : {}),
           ...(p.resolution ? { imageSize: p.resolution } : {}),
           ...(p.background ? { background: String(p.background).toUpperCase() } : {}),

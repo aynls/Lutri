@@ -35,6 +35,7 @@ export const combination: ModelCombination = {
   validate: (draft) => validatePng(fields, draft),
   compile(context) {
     const p = values(fields, context.draft);
+    const svg = context.draft.parameters.svg_layering === true;
     const searchTypes = [
       ...(p.enable_web_search ? ["web_search"] : []),
       ...(p.enable_image_search ? ["image_search"] : []),
@@ -52,7 +53,15 @@ export const combination: ModelCombination = {
         ...(p.mime_type ? { mime_type: p.mime_type } : {}),
       },
       ...(searchTypes.length ? { tools: [{ type: "google_search", search_types: searchTypes }] } : {}),
-      ...(p.thinking_level ? { generation_config: { thinking_level: p.thinking_level } } : {}),
+      ...(svg ? { response_modalities: ["text", "image"] } : {}),
+      ...(p.thinking_level || svg
+        ? {
+            generation_config: {
+              ...(p.thinking_level ? { thinking_level: p.thinking_level } : {}),
+              ...(svg ? { image_config: { task: "svg_layering" } } : {}),
+            },
+          }
+        : {}),
       ...(p.previous_interaction_id ? { previous_interaction_id: p.previous_interaction_id } : {}),
     });
     compiled.headers = { "Api-Revision": "2026-05-20" };

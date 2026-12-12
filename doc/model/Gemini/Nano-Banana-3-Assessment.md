@@ -2,15 +2,6 @@
 
 2026-12-12 核对。已接入的参数见 [Nano Banana 3 API](Nano-Banana-3.md)。下文只讨论后续选择。
 
-## 优先扩展分层 SVG
-
-海报、图标和排版稿常需要改字、换配色或移动元素。PNG 分层能保留画布位置，SVG 还能保留可编辑文字和图形分组。Lutri 已有 SVG 原件保存、栅格预览和图库展示能力，Runware 也已提供 SVG 格式选项。建议把其余渠道统一到输出格式选择器。一次生成在图库中保留一份 SVG 原件，预览图与原件关联，避免算成两次创作。
-
-- [Google](https://ai.google.dev/gemini-api/docs/image-generation#svg-layering) 使用 `generation_config.image_config.task = svg_layering`，从 `model_output` 按 MIME 分离 SVG 和 PNG。仅单轮，不带搜索工具和上一轮 ID。
-- [Comfy](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json) 使用 `imageConfig.task = SVG_LAYERING`，原文在 `toolCall.args.svg_code`，需要专门解析。
-- [fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/svg-layering&expand=openapi-3.0) 使用独立路径 `/svg-layering`，返回 `svg` 和可选的 `preview_image`。建议优先接入，文件返回方式与现有图库最接近。
-- [Runware](https://runware.ai/docs/models/google-gemini-nano-banana-3) 使用 `outputFormat = SVG`，限 1K、2K，不带蒙版或搜索。
-
 ## 用实例分割色图辅助蒙版
 
 对象分割直接产出透明素材。实例分割为每个实例赋予不同颜色，更适合从一堆重复物体里选几件做局部修改。建议放在蒙版编辑器内，点击颜色选取实例，可累加、反选和手工修边，再导出与原图同尺寸的黑白蒙版。保留原图和源图绑定，检查色图与原图的空间对齐，避免缩放插值混入新颜色。

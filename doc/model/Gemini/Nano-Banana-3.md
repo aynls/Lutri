@@ -2,7 +2,7 @@
 
 2026-12-12 核对。Lutri 使用统一模型 ID `gemini-nano-banana-3`。五个渠道均可文生图或按顺序传入最多 14 张参考图。支持 1K、2K、4K、8K 和 14 种比例（1:1、2:3、3:2、3:4、4:3、4:5、5:4、9:16、16:9、21:9、1:4、4:1、1:8、8:1）。背景可选自动、透明或不透明。思考强度有 minimal、medium、high 三档，仅在接口支持时发送。
 
-创作页通过“任务”切换生成或编辑、图层拆分和对象分割。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
+创作页通过“任务”切换生成或编辑、图层拆分、对象分割和分层 SVG。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
 
 Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
 
@@ -80,3 +80,12 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - `placement` 可选 `original`（默认，保留原位和比例）和 `centered`（居中）。每个目标预期一张透明抠图，在创作结果中独立保存。模型返回的数量和边缘质量可能受输入影响。
 - fal 使用 `POST https://queue.fal.run/google/nano-banana-3/segment`，传 `image_url`、按行拆出的 `objects`（最多 10 项）、`placement`、可选 `marked_image_url`。可选项还有 `aspect_ratio`、`resolution`、`thinking_level`、`seed`、`sync_mode`、`safety_tolerance`。读取 `images[].url`。
 - Google（含 Batch）与 Comfy 使用透明背景和分对象指令，按行请求多张 PNG。Runware 和 OpenRouter 使用透明背景和单对象指令，Lutri 每个请求限一个目标。Runware 指定 PNG。OpenRouter 不发送未声明的格式参数。四个渠道均不发送 fal 的专用字段。
+
+## 分层 SVG
+
+创作页选择“分层 SVG”。一张设计稿只保存 SVG 原件，PNG 渲染图不计入成品。原件可能引用外部字体。若系统缺少相同字体，本地预览与供应商渲染可能有差异。任务支持文字和可选的参考图，不带蒙版、背景、搜索或上一轮交互。
+
+- [Google](https://ai.google.dev/gemini-api/docs/image-generation#svg-layering) 使用 `svg_layering=true`，发送 `generation_config.image_config.task=svg_layering` 和 `response_modalities=["text","image"]`。按 `model_output` 的 MIME 类型选择 SVG。Google Batch 发送 `generationConfig.imageConfig.task=SVG_LAYERING`。
+- [Comfy Router](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json) 同样使用 `svg_layering=true`，请求 `SVG_LAYERING` 和 `["TEXT","IMAGE"]`。优先取最终 `image/svg+xml` 文件。仅返回绘制过程时按 [Comfy 官方节点](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api_nodes/nodes_gemini.py) 读取最后一次有效的 `toolCall.args.svg_code`。
+- [fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/svg-layering&expand=openapi-3.0) 使用 `svg_layering=true`，调用 `/svg-layering`，输入 `prompt` 和可选的 `image_urls`，读取 `svg.url`。
+- [Runware](https://runware.ai/docs/models/google-gemini-nano-banana-3) 直接使用 `outputFormat=SVG`，限 1K 和 2K。

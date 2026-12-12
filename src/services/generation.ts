@@ -484,7 +484,7 @@ async function queryTask(
   if (!recovery || !polling) throw new Error("Original task cannot be queried; no new request was sent.");
   await pollUntilComplete(
     polling,
-    async (query) => consume(await queryGenerationResult(combination, recovery, query)),
+    async (query) => consume(await queryGenerationResult(combination, recovery, query, task.draft)),
     async (retryAfterAt) => {
       task.polling = { ...polling, retryAfterAt };
       await saveTask({ ...task });
@@ -635,7 +635,7 @@ async function runTask(id: string, action: TaskExecution) {
         await receive(task, result.images, result.done, result.metadata, result.failures);
         if (result.done) return;
       } else {
-        const results = imageResults(combination.protocol, response);
+        const results = imageResults(combination.protocol, response, task.draft);
         if (results.length) {
           await receive(task, results, true, responseMetadata(response));
           return;

@@ -1,5 +1,6 @@
-import type { Json, LayerSource, Parameters } from "../domain/types";
+import type { GenerationDraft, Json, LayerSource, Parameters } from "../domain/types";
 import { c } from "../create/messages";
+import { label, localize } from "../i18n";
 import type { Protocol } from "../models/types";
 import { array, object, string } from "./transport";
 import { layerSource } from "./layers";
@@ -36,7 +37,36 @@ export function responseMetadata(raw: Json): Parameters {
   );
 }
 
-export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
+export function imageResults(protocol: Protocol, raw: Json, draft?: GenerationDraft): RemoteImage[] {
+  const images = parseImages(protocol, raw);
+  if (!draft?.parameters.svg_layering) return images;
+  const result = object(raw);
+  const mediaType = "image/svg+xml";
+  if (protocol === "fal") {
+    const url = string(object(result.svg).url);
+    if (url) return [{ url, mediaType }];
+  }
+  // A raster render belongs to the SVG. It isn't another generated asset.
+  const documents = images.filter((image) => image.mediaType === mediaType);
+  if (documents.length) return documents.slice(-1);
+  if (protocol === "gemini") {
+    // Comfy also exposes intermediate vector passes as media tool calls.
+    const parts = array(result.candidates).flatMap((candidate) => array(object(object(candidate).content).parts));
+    for (const part of parts.reverse()) {
+      const code = string(object(object(object(part).toolCall).args).svg_code);
+      if (!code || !/<svg[\s>]/i.test(code)) continue;
+      const bytes = new TextEncoder().encode(code);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      return [{ url: `data:${mediaType};base64,${btoa(binary)}`, mediaType }];
+    }
+  }
+  if (images.length || result.preview_image)
+    return [{ error: localize(label("No SVG returned", "未返回 SVG 原件", "SVG が返されませんでした")) }];
+  return [];
+}
+
+function parseImages(protocol: Protocol, raw: Json): RemoteImage[] {
   const result = object(raw);
   if (result.error) throw new Error(JSON.stringify(result.error));
   const data = array(result.data);

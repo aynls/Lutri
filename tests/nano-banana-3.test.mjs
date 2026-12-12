@@ -208,3 +208,73 @@ test("segmentation counts non-empty lines and keeps the clean and marked images 
       assert.equal(compileBatchRequest(c, ctx).body.generationConfig.imageConfig.background, "TRANSPARENT");
   }
 });
+
+test("layered SVG uses the native operation and excludes hidden image settings", () => {
+  for (const provider of ["google", "comfy", "fal", "runware"]) {
+    const parameters =
+      provider === "runware" ? { outputFormat: "SVG", enable_image_search: true } : { svg_layering: true };
+    const { c, draft, ctx } = setup(
+      provider,
+      { ...parameters, background: "transparent", resolution: "2K" },
+      "a blue wave",
+      [a],
+    );
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.ok(c.validate({ ...draft, mask: { referenceId: "ref0" } }).length);
+    const r = c.compile(ctx);
+    assert.doesNotMatch(JSON.stringify(r.body), /background|google_search|imageSearch|previous_interaction_id/);
+    if (provider === "google") {
+      assert.equal(r.body.generation_config.image_config.task, "svg_layering");
+      assert.deepEqual(r.body.response_modalities, ["text", "image"]);
+      assert.equal(compileBatchRequest(c, ctx).body.generationConfig.imageConfig.task, "SVG_LAYERING");
+    } else if (provider === "comfy") {
+      assert.equal(r.body.generationConfig.imageConfig.task, "SVG_LAYERING");
+      assert.deepEqual(r.body.generationConfig.responseModalities, ["TEXT", "IMAGE"]);
+    } else if (provider === "fal") {
+      assert.ok(r.url.endsWith("/svg-layering"));
+      assert.deepEqual(r.body.image_urls, [a]);
+      assert.equal(r.body.prompt, "a blue wave");
+      assert.equal(r.body.svg_layering, undefined);
+    } else {
+      assert.equal(r.body[0].outputFormat, "SVG");
+      assert.ok(c.validate({ ...draft, parameters: { ...draft.parameters, resolution: "4K" } }).length);
+    }
+  }
+});
+
+test("only the final SVG is saved, including on recovery and tool-only responses", async () => {
+  const { queryGenerationResult } = await load("providers/recovery");
+  const { draft } = setup("google", { svg_layering: true });
+  const mime = "image/svg+xml";
+  const result = {
+    steps: [
+      {
+        type: "model_output",
+        content: [
+          { type: "image", uri: "staged:preview", mime_type: "image/png" },
+          { type: "image", uri: "staged:original", mime_type: mime },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(imageResults("interactions", result, draft), [{ url: "staged:original", mediaType: mime }]);
+  const code = "<svg><text>水獭</text></svg>";
+  const call = (svg_code) => ({ toolCall: { args: { svg_code } } });
+  const preview = { inlineData: { mimeType: "image/png", data: "YQ==" } };
+  const parse = (parts) => imageResults("gemini", { candidates: [{ content: { parts } }] }, draft);
+  const [fallback] = parse([call("<svg></svg>"), call(code), preview]);
+  assert.equal(Buffer.from(fallback.url.split(",")[1], "base64").toString(), code);
+  assert.deepEqual(parse([call(code), { fileData: { fileUri: "staged:vector", mimeType: mime } }, preview]), [
+    { url: "staged:vector", mediaType: mime },
+  ]);
+  assert.ok(parse([preview])[0].error);
+  const fal = setup("fal", { svg_layering: true });
+  const fetched = await queryGenerationResult(
+    fal.c,
+    { remoteId: "id", statusUrl: "status", resultUrl: "result" },
+    async (q) =>
+      q.url === "status" ? { status: "COMPLETED" } : { svg: { url: "vector" }, preview_image: { url: "preview" } },
+    fal.draft,
+  );
+  assert.deepEqual(fetched.images, [{ url: "vector", mediaType: mime }]);
+});

@@ -1,4 +1,4 @@
-import type { Json, Recovery, Parameters } from "../domain/types";
+import type { GenerationDraft, Json, Recovery, Parameters } from "../domain/types";
 import { request } from "../models/shared";
 import type { CompiledRequest, ModelCombination } from "../models/types";
 import { HttpError, object, ProviderTaskFailed, string } from "./transport";
@@ -38,6 +38,7 @@ export async function queryGenerationResult(
   combination: ModelCombination,
   recovery: Recovery,
   sendQuery: StatusQuery,
+  draft?: GenerationDraft,
 ): Promise<{ done: boolean; images: RemoteImage[]; failures?: string[]; metadata?: Parameters }> {
   let query: CompiledRequest;
   if (combination.protocol === "runware") {
@@ -91,7 +92,7 @@ export async function queryGenerationResult(
   if (combination.protocol === "kling")
     return klingTaskResult(response, combination.provider === "kling" ? recovery.remoteId : undefined);
   if (data.errors) throw new Error(JSON.stringify(data.errors));
-  const images = imageResults(combination.protocol, response);
+  const images = imageResults(combination.protocol, response, draft);
   if (!images.length && (combination.protocol === "bfl" || combination.protocol === "fal" || status === "completed"))
     throw new Error("The original task completed without an image.");
   return { done: images.length > 0, images, metadata: responseMetadata(response) };

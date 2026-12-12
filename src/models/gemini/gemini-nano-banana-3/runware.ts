@@ -101,12 +101,10 @@ export const combination: ModelCombination = {
   validate(draft) {
     const p = draft.parameters;
     const errors = [...validateFields(fields, draft), ...dimensionErrors(p)];
-    const svg = p.outputFormat === "SVG";
     if (draft.prompt.length < 3 || draft.prompt.length > 45000) errors.push("prompt: 3–45000");
-    if ((p.width || p.height) && (p.aspect_ratio || p.resolution || draft.mask || svg))
+    if ((p.width || p.height) && (p.aspect_ratio || p.resolution || draft.mask))
       errors.push("width + height / aspect_ratio + resolution");
-    if ((svg || draft.mask) && (p.resolution === "4K" || p.resolution === "8K")) errors.push("SVG / mask: 1K, 2K");
-    if (svg && (draft.mask || p.enable_image_search || p.enable_web_search)) errors.push("SVG × mask / search");
+    if (draft.mask && (p.resolution === "4K" || p.resolution === "8K")) errors.push("mask: 1K, 2K");
     if (p.background === "transparent" && p.outputFormat === "JPG") errors.push("transparent: PNG / WebP / SVG");
     return errors;
   },
