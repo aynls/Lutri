@@ -17,6 +17,8 @@
 
 十条生成路由均以提示词为输入。V4 Styles 系列需要填写与所选模型匹配的已有风格 ID（UUID）。Comfy Router Schema 列出单独的 `POST /proxy/recraft/styles` 风格创建端点，Lutri 的这些组合使用现成的 ID。
 
+MCP 的 `get_model` 在这四个组合的 `parametersSchema.required` 中列出 `style_id`。缺失或格式不符时，`validate_creation` 将问题定位到 `creation.parameters.style_id`。
+
 | 参数 | 取值 |
 | --- | --- |
 | `prompt` | 必填，最多 10,000 字符。 |

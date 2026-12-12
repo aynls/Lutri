@@ -114,7 +114,7 @@ function fieldSchema(field: FieldDefinition): z.ZodType {
   } else if (field.kind === "toggle") schema = z.boolean();
   else if (field.kind === "json") schema = z.json();
   else schema = field.maxLength ? z.string().max(field.maxLength) : z.string();
-  return schema.nullish().meta({ description: field.label.en, default: field.default });
+  return (field.required ? schema : schema.nullish()).meta({ description: field.label.en, default: field.default });
 }
 
 const parameterSchemas = new Map<string, z.ZodObject>();

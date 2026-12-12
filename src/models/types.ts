@@ -35,6 +35,8 @@ export interface FieldDefinition {
   /** Selects with integer values store their options as numbers when true. */
   integer?: boolean;
   maxLength?: number;
+  /** Must be supplied in every request, independent of other fields and input images. */
+  required?: boolean;
   default?: Json;
   allowDefault?: boolean;
   advanced?: boolean;

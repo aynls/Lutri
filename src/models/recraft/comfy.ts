@@ -29,7 +29,7 @@ export function recraftComfy({ model, label }: Pick<ModelCombination, "model" | 
   const dimensions = model.includes("-pro") ? proSizes : sizes;
   const fields = [
     select("size", ["Image size", "图片尺寸", "画像サイズ"], [...vectorRatios, ...dimensions]),
-    text("style_id", ["Style ID", "风格 ID", "スタイル ID"]),
+    { ...text("style_id", ["Style ID", "风格 ID", "スタイル ID"]), required: requiresStyle },
     adv(json("colors", ["Palette", "配色", "パレット"])),
     adv(json("background_color", ["Background color", "背景色", "背景色"])),
     count("n", 6),
@@ -65,7 +65,7 @@ export function recraftComfy({ model, label }: Pick<ModelCombination, "model" | 
           ...validateFields(fields, draft),
           ...vectorPromptErrors(draft),
           ...vectorColorErrors(draft.parameters, "comfy"),
-          ...styleErrors,
+          ...styleErrors.map((message) => ({ field: "style_id", message })),
         ];
       },
       compile: (context) => {
