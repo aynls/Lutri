@@ -10,7 +10,14 @@ use tauri::{Emitter, Manager};
 use tokio::sync::oneshot;
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-11-25"];
-const INSTRUCTIONS: &str = "Lutri exposes creation, gallery lookup and saved task results. Start with list_models and get_model. Use validate_creation before submitting. The generate tool returns batchId and taskIds. The submit_batch tool returns batchId and taskCount. Use get_task for individual results, get_batch for batch progress and list_tasks with batchId to page through batch results. Retry a lost submission with the same requestId and identical arguments. To find the latest completed task across all origins, use list_tasks with status=completed, orderBy=updatedAt and limit=1. get_image accepts saved results outside the gallery. User drafts are independent. Upscaling is not exposed.";
+const INSTRUCTIONS: &str = concat!(
+    "Find model/provider combinations with list_models, then read capabilities and parameters with get_model. ",
+    "Use validate_creation to preview ordered references and expected outputs before paid work. User drafts stay independent. ",
+    "Retry lost submissions with the same requestId and identical arguments. ",
+    "For generate, use get_task with waitMs=30000. For submit_batch, check get_batch and use refresh_batch when canRefresh. ",
+    "Use list_tasks with batchId or requestId to recover results. For the latest success use status=completed, orderBy=updatedAt, limit=1. ",
+    "find_assets searches favorites and boards. get_image also reads saved task results by assetId. Upscaling is not exposed.",
+);
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PENDING_CALLS: usize = 128;
 
