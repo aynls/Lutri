@@ -195,6 +195,12 @@ function creationIssues(
   }
   const issues =
     mode === "batch" ? batchDraftIssues(draft) : draftIssues(draft, maxRequestCount(getState().preferences));
+  if (combination.creationControl && draft.editTargetId && draft.creationMode !== "edit")
+    issues.push({
+      code: "EDIT_TARGET_REQUIRES_EDIT",
+      path: "editTargetId",
+      message: "Set creationMode to edit to select a source image, or omit editTargetId.",
+    });
   if (
     mode === "regular" &&
     !draft.prompt.trim() &&

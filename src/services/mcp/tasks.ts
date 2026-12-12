@@ -226,7 +226,7 @@ function creationInput(draft: GenerationDraft) {
     combinationId: draft.combinationId,
     prompt: draft.prompt,
     creationMode: draft.creationMode,
-    editTargetId: draft.editTargetId,
+    editTargetId: draft.creationMode === "edit" ? draft.editTargetId : undefined,
     parameters,
     requestCount: 1,
     references: draft.references.map(({ id, assetId, name }) => ({ id, assetId, name })),
