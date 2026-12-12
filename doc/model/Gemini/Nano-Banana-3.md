@@ -4,6 +4,8 @@
 
 创作页通过“任务”切换生成或编辑、图层拆分、对象分割、分层 SVG、云端超分、实例分割图、深度图和法线图。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
 
+`operation` 表示任务类型，`field` 和 `value` 表示当前渠道实际需要的参数。进入 Google Batch 时沿用当前任务，包括将 Runware 的 `outputFormat=SVG` 映射为 `svg_layering=true`。在图库中选择“编辑”会回到生成或编辑任务，并将选中的图片用作底图。
+
 Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
 
 图片按 [Gemini 输入格式](https://ai.google.dev/gemini-api/docs/image-understanding#supported-formats) 准备。分层 SVG 用作图片输入时，按发送尺寸渲染为 PNG 副本，图库保留可编辑的 SVG 原件。

@@ -70,6 +70,8 @@ export interface ParameterGroup {
 export interface ImageTask {
   field: string;
   value: true | string;
+  /** Operation name when the provider selects it through a differently named field. */
+  operation?: string;
   label: Localized;
   prompt?: "optional" | "none";
   promptOptionalWhen?: string;

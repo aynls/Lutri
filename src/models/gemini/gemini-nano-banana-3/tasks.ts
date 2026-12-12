@@ -72,6 +72,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     imageTasks.push({
       field: provider === "runware" ? "outputFormat" : "svg_layering",
       value: provider === "runware" ? "SVG" : true,
+      operation: "svg_layering",
       label: label("Layered SVG", "分层 SVG", "レイヤー付き SVG"),
       resolutions: provider === "runware" ? ["1K", "2K"] : undefined,
     });

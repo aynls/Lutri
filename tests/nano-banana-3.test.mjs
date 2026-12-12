@@ -17,7 +17,7 @@ const { combinations, combinationById } = await load("models/index");
 const { initialDraft } = await load("models/shared");
 const { activeImageTask, selectImageTask, missingRequiredPrompt, orderedCreationDraft } = await load("models/creation");
 const { validateDraft } = await load("models/validateDraft");
-const { compileBatchRequest, validateBatchDraft } = await load("batch/capabilities");
+const { compileBatchRequest, validateBatchDraft, transferDraft } = await load("batch/capabilities");
 const { imageResults, finalTaskResults } = await load("providers/results");
 const { fullCanvasResult, validateLayerSources } = await load("providers/layers");
 const { submittedPrompt } = await load("providers/submittedPrompt");
@@ -541,4 +541,24 @@ test("a missing file is terminal but an acknowledgement or interrupted query is 
     }),
     NetworkError,
   );
+});
+
+test("batch transfer replaces the remembered operation, including Runware's SVG selector", () => {
+  const { c, draft: prior } = setup("google", { layer_decomposition: true }, "", [a]);
+  for (const [source, expected] of [
+    [setup("google", {}, "draw a lake"), undefined],
+    [setup("comfy", { object_segmentation: true }, "red\ngreen", [a]), "object_segmentation"],
+    [setup("fal", { upscale: true, resolution: "4K" }, "", [a, b]), "upscale"],
+    [setup("runware", { outputFormat: "SVG" }, "draw a lake", [a]), "svg_layering"],
+  ]) {
+    const transferred = transferDraft(source.draft, c, prior);
+    assert.equal(activeImageTask(transferred, c)?.field, expected);
+    assert.equal(transferred.layerOutputDirectory, undefined);
+    assert.deepEqual(validateBatchDraft(transferred), []);
+    if (expected === "svg_layering") {
+      const body = compileBatchRequest(c, { ...source.ctx, draft: transferred }).body;
+      assert.equal(body.generationConfig.imageConfig.task, "SVG_LAYERING");
+    }
+  }
+  assert.equal(prior.parameters.layer_decomposition, true);
 });

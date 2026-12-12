@@ -26,7 +26,13 @@ import { BrandMark } from "./components/ModelIcon";
 import { OutputControls } from "./components/OutputControls";
 import { ModelSelector } from "./create/components/ModelSelector";
 import { CreationControl } from "./create/components/CreationControl";
-import { activeImageTask, editTargetId, missingRequiredPrompt, outputsPerRequest } from "./models/creation";
+import {
+  activeImageTask,
+  editTargetId,
+  missingRequiredPrompt,
+  outputsPerRequest,
+  selectImageTask,
+} from "./models/creation";
 import type { ModelCombination } from "./models/types";
 import type { CreationMode, GalleryEntry, GenerationDraft } from "./domain/types";
 import { missingPromptReferences, regionsWithoutReferences } from "./domain/references";
@@ -449,7 +455,7 @@ export default function App() {
     const retained = new Set(references.map((ref) => ref.id));
     const mask = current.mask?.referenceId === reference.id ? current.mask : undefined;
     const next = {
-      ...current,
+      ...(activeImageTask(current, target) ? selectImageTask(current, target) : current),
       ...(target.creationControl ? { creationMode: "edit" as const, editTargetId: reference.id } : {}),
       references,
       mask,

@@ -3,7 +3,7 @@ import { combinations, combinationById } from "../models";
 import type { CompileContext, ModelCombination } from "../models/types";
 import { initialDraft, validateFields, values } from "../models/shared";
 import { draftIssues } from "../models/validateDraft";
-import { missingRequiredPrompt } from "../models/creation";
+import { activeImageTask, missingRequiredPrompt, selectImageTask } from "../models/creation";
 import { inlineData } from "../models/requests";
 import { submittedPrompt } from "../providers/submittedPrompt";
 import { b } from "./messages";
@@ -54,7 +54,17 @@ export function batchDraftIssues(draft: GenerationDraft, requirePrompt = true, t
 /** Copy fields when their schemas agree; keep combination conflicts visible for correction. */
 export function transferDraft(current: GenerationDraft, next: ModelCombination, remembered?: GenerationDraft) {
   const previous = combinationById(current.combinationId);
-  const base = remembered ?? initialDraft(next);
+  let base = remembered ?? initialDraft(next);
+  if (next.imageTasks) {
+    // A remembered batch operation must not survive a different selection in the current draft.
+    const selected = activeImageTask(current, previous);
+    const operation = selected?.operation ?? selected?.field;
+    base = selectImageTask(
+      base,
+      next,
+      next.imageTasks.find((task) => (task.operation ?? task.field) === operation),
+    );
+  }
   const parameters: Parameters = { ...base.parameters };
   for (const field of next.fields) {
     const source = previous.fields.find((entry) => entry.key === field.key && entry.kind === field.kind);
