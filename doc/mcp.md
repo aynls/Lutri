@@ -154,7 +154,7 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 | `TASK_NOT_RESUMABLE`                                        | 当前任务没有可恢复的原始结果；如需重新生成，提交新的创作。 |
 | `BATCH_BUSY`                                                | 其他批次正在准备时用原标识重试提交。取消遇忙时等待当前操作结束。 |
 | `REQUEST_ID_CONFLICT`                                       | 找回原批次，或为新的创作使用新标识。                       |
-| `BRIDGE_TIMEOUT`                                            | 查询已有任务，或用原调用标识及相同参数重试提交。           |
+| `BRIDGE_TIMEOUT`                                            | 按 `retryable` 判断能否重试。提交须沿用原标识和参数，导入超时须先确认结果。 |
 | `OPERATION_FAILED`                                          | 阅读脱敏消息并检查应用状态。                               |
 
 任务自身的供应商、下载或另存为错误位于查询结果中。查询成功与创作成功分别表达。`resume_task` 在任务已结束或已运行时返回 `accepted: false` 和原因。恢复失败可继续从任务状态读取。`cancel_batch` 对普通创作返回本次取消的排队任务数 `cancelled`。对云端批处理，返回操作后正在取消的分组数 `cancellingGroups` 和已取消的分组数 `cancelledGroups`。

@@ -118,15 +118,19 @@ async fn dispatch(service: &Service, body: &[u8]) -> Option<Value> {
             let Some(name) = params["name"].as_str() else {
                 return Some(rpc_error(id, -32602, "Tool name is required"));
             };
-            let known = service
-                .bridge
-                .tools
-                .lock()
-                .map(|tools| tools.as_ref().is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name)))
-                .unwrap_or(false);
-            if !known {
-                return Some(rpc_error(id, -32602, "Unknown tool"));
-            }
+            let retryable = {
+                let Ok(registry) = service.bridge.tools.lock() else {
+                    return Some(rpc_error(id, -32603, "Tool registry unavailable"));
+                };
+                let Some(tool) = registry
+                    .as_ref()
+                    .and_then(|tools| tools.iter().find(|tool| tool["name"] == name))
+                else {
+                    return Some(rpc_error(id, -32602, "Unknown tool"));
+                };
+                let hints = &tool["annotations"];
+                hints["readOnlyHint"] == true || hints["idempotentHint"] == true
+            };
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             if !arguments.is_object() {
                 return Some(rpc_error(id, -32602, "Tool arguments must be an object"));
@@ -160,10 +164,17 @@ async fn dispatch(service: &Service, body: &[u8]) -> Option<Value> {
             match tokio::time::timeout(std::time::Duration::from_secs(120), receiver).await {
                 Ok(Ok(result)) => result,
                 _ => {
+                    let message = match name {
+                        "generate" | "submit_batch" => {
+                            "Query existing tasks or retry with the original requestId and identical input."
+                        }
+                        _ if retryable => "Lutri did not respond in time. Retry the same call.",
+                        _ => "Lutri did not respond in time. Check whether the operation completed before retrying.",
+                    };
                     let error = json!({"ok":false,"error":{
                         "code":"BRIDGE_TIMEOUT",
-                        "message":"Lutri did not respond. Query existing tasks or retry the submission with its original requestId and identical input.",
-                        "retryable":true
+                        "message":message,
+                        "retryable":retryable
                     }});
                     json!({"isError":true,"structuredContent":error,"content":[{"type":"text","text":error.to_string()}]})
                 }
