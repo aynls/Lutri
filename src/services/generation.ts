@@ -21,7 +21,7 @@ import {
   send,
   discardUnclaimed,
 } from "../providers/transport";
-import { imageResults, responseMetadata, type RemoteImage } from "../providers/results";
+import { finalTaskResults, imageResults, responseMetadata, type RemoteImage } from "../providers/results";
 import { queryGenerationResult, recoveryFrom } from "../providers/recovery";
 import { newPollingWindow, pollUntilComplete, PollingTimeoutError } from "../providers/polling";
 import type { ModelCombination } from "../models/types";
@@ -43,7 +43,7 @@ import {
   validateCreation,
 } from "../models/creation";
 import { resolveOutputs, type OutputOptions } from "./outputs";
-import { fullCanvasResult, validateLayerSources } from "../providers/layers";
+import { validateLayerSources } from "../providers/layers";
 
 const running = new Set<string>();
 const providerBlockedUntil = new Map<string, number>();
@@ -166,8 +166,7 @@ export async function receive(
 ): Promise<void> {
   const combination = combinationById(currentTask.draft.combinationId);
   if (!complete && combination.deferPartialResults?.(currentTask.draft.parameters)) return;
-  if (complete && combination.layerDecomposition?.fullCanvas && currentTask.draft.parameters.layer_decomposition)
-    images = fullCanvasResult(images);
+  if (complete) images = finalTaskResults(combination, currentTask.draft, images);
   const task = structuredClone(currentTask);
   if (complete && task.draft.parameters.layer_decomposition === true && !images.length && !failures?.length)
     throw new Error(c("invalidLayerResult"));
@@ -513,10 +512,7 @@ async function runTask(id: string, action: TaskExecution) {
           combination,
           async (refreshed) => {
             if (!refreshed.done) return true;
-            const images =
-              combination.layerDecomposition?.fullCanvas && task.draft.parameters.layer_decomposition
-                ? fullCanvasResult(refreshed.images)
-                : refreshed.images;
+            const images = finalTaskResults(combination, task.draft, refreshed.images);
             for (const result of task.results) {
               const remote = images.find((image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId);
               if (!result.assetId && remote && (remote.url || remote.layerSources)) {
@@ -641,6 +637,7 @@ async function runTask(id: string, action: TaskExecution) {
           await receive(task, results, true, responseMetadata(response));
           return;
         }
+        if (!task.recovery) throw new ProviderTaskFailed(c("noImages"));
       }
     }
     if (!task.recovery) throw new Error("Original task cannot be queried; no new request was sent.");

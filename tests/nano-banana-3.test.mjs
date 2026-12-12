@@ -18,7 +18,7 @@ const { initialDraft } = await load("models/shared");
 const { activeImageTask, selectImageTask, missingRequiredPrompt, orderedCreationDraft } = await load("models/creation");
 const { validateDraft } = await load("models/validateDraft");
 const { compileBatchRequest, validateBatchDraft } = await load("batch/capabilities");
-const { imageResults } = await load("providers/results");
+const { imageResults, finalTaskResults } = await load("providers/results");
 const { fullCanvasResult, validateLayerSources } = await load("providers/layers");
 const { submittedPrompt } = await load("providers/submittedPrompt");
 const model = "gemini-nano-banana-3";
@@ -457,4 +457,80 @@ test("a visual guide alone identifies a single target without a user prompt", ()
     assert.equal(missingRequiredPrompt(draft, c), true);
     assert.ok(c.validate(draft).length);
   }
+});
+
+test("an interaction waits for the whole snapshot, then stops on a terminal response", async () => {
+  const { queryGenerationResult } = await load("providers/recovery");
+  const { ProviderTaskFailed } = await load("providers/transport");
+  const { c, draft } = setup("google", { object_segmentation: true }, "red\nblue", [a]);
+  const steps = [{ type: "model_output", content: [{ type: "image", uri: a }] }];
+  const ask = (response) =>
+    queryGenerationResult(
+      c,
+      { remoteId: "job", statusUrl: "job-url" },
+      async (query) => {
+        assert.equal(query.method, "GET");
+        return response;
+      },
+      draft,
+    );
+  assert.deepEqual(imageResults("interactions", { status: "in_progress", steps }, draft), []);
+  assert.equal((await ask({ status: "in_progress", steps })).done, false);
+  const empty = await ask({ status: "completed", steps: [] });
+  assert.ok(empty.done && empty.images[0].error);
+  for (const status of ["incomplete", "requires_action", "requires_continuation"]) {
+    const partial = await ask({ status, steps });
+    assert.equal(partial.done, true);
+    assert.equal(partial.images[0].url, a);
+    assert.match(partial.images[1].error, new RegExp(status));
+  }
+  await assert.rejects(ask({ status: "failed", error: { message: "failed job" }, steps }), ProviderTaskFailed);
+  assert.match(imageResults("gemini", { promptFeedback: { blockReason: "SAFETY" } }, draft)[0].error, /SAFETY/);
+});
+
+test("final result counts retain good images and expose incomplete tasks", () => {
+  for (const { c, draft } of [
+    setup("comfy", { object_segmentation: true }, "red\n\nblue", [a]),
+    setup("google", { upscale: true }, "", [a, b]),
+    setup("fal", { upscale: true }, "", [a, b]),
+  ]) {
+    const partial = finalTaskResults(c, draft, [{ url: a }]);
+    assert.equal(partial[0].url, a);
+    assert.match(partial[1].error, /1\/2/);
+    assert.deepEqual(finalTaskResults(c, draft, partial), partial);
+    const all = [{ url: a }, { url: b }];
+    assert.deepEqual(finalTaskResults(c, draft, all), all);
+  }
+  const { c, draft } = setup("fal", { num_images: 4 }, "ordinary image");
+  assert.deepEqual(finalTaskResults(c, draft, [{ url: a }]), [{ url: a }]);
+});
+
+test("a missing file is terminal but an acknowledgement or interrupted query is not", async () => {
+  const { runwareResponse } = await load("providers/runware");
+  const { queryGenerationResult } = await load("providers/recovery");
+  const { ProviderTaskFailed, NetworkError } = await load("providers/transport");
+  const success = { taskType: "imageInference", taskUUID: "job", status: "success" };
+  assert.equal(runwareResponse({ data: [success] }, "job", "submit").done, false);
+  assert.equal(runwareResponse({ data: [{ ...success, status: "processing" }] }, "job", "poll").done, false);
+  const empty = runwareResponse({ data: [success] }, "job", "poll");
+  assert.ok(empty.done && empty.failures.length === 1);
+  const { c, draft } = setup("fal", { metric_depth: true }, "", [a]);
+  const ask = (getResult) =>
+    queryGenerationResult(
+      c,
+      { remoteId: "job", statusUrl: "status", resultUrl: "result" },
+      async (q) => (q.url === "status" ? { status: "COMPLETED" } : getResult()),
+      draft,
+    );
+  assert.ok((await ask(() => ({ image: {} }))).images[0].error);
+  await assert.rejects(
+    ask(() => ({ images: [] })),
+    ProviderTaskFailed,
+  );
+  await assert.rejects(
+    ask(() => {
+      throw new NetworkError("offline");
+    }),
+    NetworkError,
+  );
 });

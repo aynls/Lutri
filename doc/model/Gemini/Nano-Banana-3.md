@@ -8,6 +8,8 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 
 普通请求、结果查询和 Google Batch 单行响应达到 4 MiB 时，桌面端先将内嵌图片解码到本地暂存目录，再把引用传入界面。此阈值仅决定传输方式。下载失败时保留任务仍在引用的文件。Comfy 返回的思考过程图片不作为成品或图层。
 
+对象分割与云端超分在请求结束时核对返回数量。结果不足时保留已有图片，并显示实收数和预期数。供应商已结束且没有图片时报告失败。查询中断仍可查询原任务。
+
 ## Google
 
 [模型规格](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3) · [图像生成和编辑](https://ai.google.dev/gemini-api/docs/image-generation) · [Batch](https://ai.google.dev/gemini-api/docs/batch-api) · [REST 字段](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta)
@@ -25,6 +27,7 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 
 - 图片使用 `type: image`、`mime_type`、Base64 `data`。蒙版追加在参考图之后，底图和蒙版通过 `annotations[].type = image_metadata` 的 `reference_type` 分别标为 `base_image`、`mask`。
 - 可传 `previous_interaction_id`。搜索工具 `google_search` 的 `search_types` 可选 `web_search`、`image_search` 或两者。透明背景需 PNG 或省略 MIME，普通输出也支持 JPEG。取 `steps` 中 `model_output` 的图片。
+- [Interactions 状态](https://ai.google.dev/api/interactions-api) 为 `in_progress` 时等待完整响应。`incomplete`、`requires_action`、`requires_continuation` 会停止轮询并提示结果不完整，保留已返回的图片，不自动创建新请求。
 - 批处理使用 `models/gemini-nano-banana-3:batchGenerateContent`，沿用 [Google Batch 公共流程](Nano-Banana-API.md)。不支持上一轮 ID 和输出 MIME。使用 `generationConfig.imageConfig` 下的 `aspectRatio`、`imageSize` 和大写 `background`，思考强度为 `thinkingConfig.thinkingLevel`。图片使用 `inlineData`，底图、蒙版的 `imageMetadata.referenceType` 为 `BASE_IMAGE`、`MASK`。图片搜索使用 `googleSearch.searchTypes.imageSearch`，可并列 `webSearch`。
 
 ## Comfy Router

@@ -1,4 +1,5 @@
 import type { GenerationDraft, Json, Recovery, Parameters } from "../domain/types";
+import { c } from "../create/messages";
 import { request } from "../models/shared";
 import type { CompiledRequest, ModelCombination } from "../models/types";
 import { HttpError, object, ProviderTaskFailed, string } from "./transport";
@@ -71,7 +72,9 @@ export async function queryGenerationResult(
   const data = object(response);
   const status = string(data.status);
   if (status && ["failed", "error", "cancelled", "canceled"].includes(status.toLowerCase()))
-    throw new ProviderTaskFailed(JSON.stringify(response));
+    throw new ProviderTaskFailed(
+      combination.protocol === "interactions" ? string(object(data.error).message) || status : JSON.stringify(response),
+    );
   if (combination.protocol === "bfl") {
     if (["Pending", "Reasoning", "Generating"].includes(status ?? "")) return { done: false, images: [] };
     if (status === "Request Moderated" || status === "Content Moderated") throw new ProviderTaskFailed(status);
@@ -93,7 +96,8 @@ export async function queryGenerationResult(
     return klingTaskResult(response, combination.provider === "kling" ? recovery.remoteId : undefined);
   if (data.errors) throw new Error(JSON.stringify(data.errors));
   const images = imageResults(combination.protocol, response, draft);
-  if (!images.length && (combination.protocol === "bfl" || combination.protocol === "fal" || status === "completed"))
+  if (!images.length && combination.protocol === "fal") throw new ProviderTaskFailed(c("noImages"));
+  if (!images.length && (combination.protocol === "bfl" || status === "completed"))
     throw new Error("The original task completed without an image.");
   return { done: images.length > 0, images, metadata: responseMetadata(response) };
 }

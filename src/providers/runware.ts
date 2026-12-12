@@ -1,4 +1,5 @@
 import type { Json } from "../domain/types";
+import { c } from "../create/messages";
 import { imageResults, responseMetadata } from "./results";
 import { array, object, string } from "./transport";
 
@@ -35,6 +36,15 @@ export function runwareResponse(response: Json, taskId: string, phase: "submit" 
     data: data.filter((item) => object(item).status !== "error" && !object(item).error),
   });
   const processing = data.some((item) => object(item).status === "processing");
+  // A submission acknowledgement can carry "success" before any image exists.
+  if (
+    phase === "poll" &&
+    !processing &&
+    !images.length &&
+    !failures.length &&
+    data.some((item) => object(item).taskType === "imageInference" && object(item).status === "success")
+  )
+    failures.push(c("noImages"));
   return {
     done: !processing && (images.length > 0 || failures.length > 0),
     images,

@@ -166,6 +166,8 @@ const messages = {
   savedStyles: label("Saved styles", "收藏样式", "保存済みスタイル"),
   noStyles: label("No saved styles", "暂无收藏样式", "保存済みスタイルなし"),
   invalidDimensions: label("Invalid image dimensions", "图片尺寸无效", "画像サイズが無効です"),
+  noImages: label("No image returned", "未返回图片", "画像が返されませんでした"),
+  incompleteImages: label("Incomplete image results", "图片结果不完整", "画像の結果が不完全です"),
   imageFiltered: label(
     "Image withheld by the provider",
     "供应商未提供此图片",

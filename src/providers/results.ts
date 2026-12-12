@@ -1,9 +1,10 @@
 import type { GenerationDraft, Json, LayerSource, Parameters } from "../domain/types";
 import { c } from "../create/messages";
 import { label, localize } from "../i18n";
-import type { Protocol } from "../models/types";
-import { array, object, string } from "./transport";
-import { layerSource } from "./layers";
+import { activeImageTask, outputsPerRequest } from "../models/creation";
+import type { ModelCombination, Protocol } from "../models/types";
+import { array, object, ProviderTaskFailed, string } from "./transport";
+import { fullCanvasResult, layerSource } from "./layers";
 import { resultMediaType, resultUrl } from "./media";
 import { imageMediaType, imageSourceMediaType } from "../domain/media";
 
@@ -38,9 +39,47 @@ export function responseMetadata(raw: Json): Parameters {
 }
 
 export function imageResults(protocol: Protocol, raw: Json, draft?: GenerationDraft): RemoteImage[] {
-  const images = parseImages(protocol, raw);
-  if (!draft?.parameters.svg_layering) return images;
   const result = object(raw);
+  const status = protocol === "interactions" ? string(result.status) : undefined;
+  // Steps may already contain images while the interaction is still running.
+  if (status === "in_progress") return [];
+  if (status && ["failed", "cancelled", "canceled", "error"].includes(status))
+    throw new ProviderTaskFailed(string(object(result.error).message) || status);
+  let images = parseImages(protocol, raw);
+  if (draft?.parameters.svg_layering) images = svgResult(protocol, result, images);
+  if (status && ["incomplete", "requires_action", "requires_continuation"].includes(status))
+    return [...images, { error: `${c("incompleteImages")} (${status})` }];
+  if (!images.length && status === "completed") return [{ error: c("noImages") }];
+  if (!images.length && protocol === "gemini") {
+    const reason =
+      string(object(result.promptFeedback).blockReason) ?? string(object(array(result.candidates)[0]).finishReason);
+    if (reason) return [{ error: reason === "STOP" ? c("noImages") : `${c("noImages")} (${reason})` }];
+  }
+  return images;
+}
+
+/** Only apply after the provider has finished returning the entire set. */
+export function finalTaskResults(
+  combination: ModelCombination,
+  draft: GenerationDraft,
+  images: RemoteImage[],
+): RemoteImage[] {
+  if (combination.layerDecomposition?.fullCanvas && draft.parameters.layer_decomposition)
+    return fullCanvasResult(images);
+  const task = activeImageTask(draft, combination);
+  if (
+    !task ||
+    (!task.perImage && task.field !== "object_segmentation") ||
+    !images.length ||
+    images.some((image) => image.error)
+  )
+    return images;
+  const expected = outputsPerRequest(draft, combination);
+  if (images.length >= expected) return images;
+  return [...images, { error: `${c("incompleteImages")} (${images.length}/${expected})` }];
+}
+
+function svgResult(protocol: Protocol, result: Parameters, images: RemoteImage[]): RemoteImage[] {
   const mediaType = "image/svg+xml";
   if (protocol === "fal") {
     const url = string(object(result.svg).url);
@@ -53,6 +92,7 @@ export function imageResults(protocol: Protocol, raw: Json, draft?: GenerationDr
     // Comfy also exposes intermediate vector passes as media tool calls.
     const parts = array(result.candidates).flatMap((candidate) => array(object(object(candidate).content).parts));
     for (const part of parts.reverse()) {
+      if (object(part).thought === true) continue;
       const code = string(object(object(object(part).toolCall).args).svg_code);
       if (!code || !/<svg[\s>]/i.test(code)) continue;
       const bytes = new TextEncoder().encode(code);
@@ -91,7 +131,10 @@ function parseImages(protocol: Protocol, raw: Json): RemoteImage[] {
   }
   if (protocol === "fal") {
     const images = Array.isArray(result.images) ? result.images : result.image ? [result.image] : [];
-    return images.map((item) => ({ url: string(object(item).url), mediaType: resultMediaType(object(item)) }));
+    return images.map((item) => {
+      const url = string(object(item).url);
+      return url ? { url, mediaType: resultMediaType(object(item)) } : { error: c("noImages") };
+    });
   }
   if (protocol === "qwen")
     return array(object(result.output).choices).flatMap((choice) =>
