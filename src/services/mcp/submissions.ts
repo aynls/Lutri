@@ -148,7 +148,7 @@ export const submissionTools = [
   ),
   tool(
     "submit_batch",
-    "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. Use resume_task to refresh the cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
+    "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. Use refresh_batch for cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
     z.strictObject({ requestId, items: batchItems, ...outputFields }),
     async (input) =>
       submitOnce("submit_batch", input, async (request) => {

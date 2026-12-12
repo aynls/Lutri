@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GenerationBatch, GenerationDraft, GenerationTask, GalleryEntry } from "../../domain/types";
-import { cancelCloudBatch, isCloudBusy } from "../../batch/service";
+import { cancelCloudBatch, canRefreshCloudBatch, isCloudBusy, resumeCloudBatch } from "../../batch/service";
 import { cancelBatch, execute, isTaskScheduled } from "../generation";
 import { POLL_INTERVAL_MS } from "../../providers/polling";
 import { getState, subscribeApplication } from "../store";
@@ -30,7 +30,7 @@ const waitMs = z
   .max(30000)
   .optional()
   .describe(
-    "Wait up to this many milliseconds for current local work to finish. Default 0. Does not start a cloud refresh.",
+    "Wait up to this many milliseconds for current local work to finish. Default 0. Does not wait for remote processing between refreshes.",
   );
 
 async function waitWhile(busy: () => boolean, timeout = 0) {
@@ -55,6 +55,12 @@ function taskBusy(task: GenerationTask) {
 function batchBusy(batch: GenerationBatch) {
   return batch.cloud ? isCloudBusy(batch.id) : batch.taskIds.some(isTaskScheduled);
 }
+
+const batchQuery = z.strictObject({
+  batchId: identifier,
+  waitMs,
+  includeGroups: z.boolean().optional().describe("Include individual cloud group states and errors."),
+});
 
 function requireTask(id: string) {
   const task = getState().tasks.find((entry) => entry.id === id && !entry.historyDeletedAt);
@@ -120,9 +126,11 @@ function countByStatus<Status extends string>(entries: readonly { status: Status
 function batchProgress(batch: GenerationBatch, includeGroups: boolean) {
   const tasks = getState().tasks.filter((task) => task.batchId === batch.id && !task.historyDeletedAt);
   const groups = batch.cloud?.groups;
+  const busy = batchBusy(batch);
   return {
     batchId: batch.id,
-    busy: batchBusy(batch),
+    busy,
+    canRefresh: !busy && canRefreshCloudBatch(batch, tasks),
     mode: batch.cloud ? "batch" : "regular",
     taskCounts: countByStatus(tasks),
     cloudGroupCounts: groups ? countByStatus(groups) : undefined,
@@ -133,6 +141,10 @@ function batchProgress(batch: GenerationBatch, includeGroups: boolean) {
           model: group.model,
           status: group.status,
           requestCount: group.taskIds.length,
+          lastCheckedAt: group.lastCheckedAt,
+          statusCheckError: group.statusCheckError,
+          processed: group.processed,
+          failed: group.failed,
           error: group.error,
         }))
       : undefined,
@@ -274,12 +286,8 @@ export const taskTools = [
   ),
   tool(
     "get_batch",
-    "Read locally recorded task and cloud group counts. Use resume_task to refresh a cloud batch and list_tasks with batchId to find its results.",
-    z.strictObject({
-      batchId: identifier,
-      waitMs,
-      includeGroups: z.boolean().optional().describe("Include individual cloud group states and errors."),
-    }),
+    "Read local progress. Use refresh_batch for cloud updates and list_tasks with batchId to find results.",
+    batchQuery,
     async ({ batchId, includeGroups = false, waitMs }) => {
       const batch = requireBatch(batchId);
       await waitWhile(() => batchBusy(batch), waitMs);
@@ -288,13 +296,31 @@ export const taskTools = [
     { readOnly: true },
   ),
   tool(
+    "refresh_batch",
+    "Refresh a cloud batch once and save available results. Never resubmits. Set waitMs to wait for this operation, or use get_batch later.",
+    batchQuery,
+    async ({ batchId, includeGroups = false, waitMs }) => {
+      const batch = requireBatch(batchId);
+      if (!batch.cloud) throw new McpError("NOT_CLOUD_BATCH", "Regular tasks update automatically. Use get_batch.");
+      const reason = isCloudBusy(batchId)
+        ? "already_running"
+        : canRefreshCloudBatch(batch, getState().tasks)
+          ? undefined
+          : "not_refreshable";
+      if (!reason) void resumeCloudBatch(batchId).catch(() => {});
+      await waitWhile(() => isCloudBusy(batchId), waitMs);
+      return success({ ...batchProgress(requireBatch(batchId), includeGroups), accepted: !reason, reason });
+    },
+    { external: true },
+  ),
+  tool(
     "resume_task",
     "Resume retrieval or download for the existing task. For a cloud task, refresh its batch once and fetch available results. Returns whether retrieval was scheduled.",
     z.strictObject({ taskId: identifier }),
     async ({ taskId }) => {
       const task = requireTask(taskId);
       const receipt = { taskId, batchId: task.cloudGroupId ? task.batchId : undefined };
-      if (task.status === "completed" || task.status === "cancelled")
+      if (["completed", "cancelled", "failed"].includes(task.status))
         return success({ ...receipt, accepted: false, reason: "terminal" });
       if (taskBusy(task)) return success({ ...receipt, accepted: false, reason: "already_running" });
       if (!resumable(task))
@@ -303,7 +329,8 @@ export const taskTools = [
           "This task has no original result to retrieve. Resume never creates a new request.",
           { taskId, status: task.status },
         );
-      void execute(taskId).catch(() => {});
+      const operation = task.cloudGroupId ? resumeCloudBatch(task.batchId) : execute(taskId);
+      void operation.catch(() => {});
       return success({ ...receipt, accepted: true });
     },
     { idempotent: true, external: true },

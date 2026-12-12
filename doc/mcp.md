@@ -27,6 +27,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 | `list_tasks`        | 分页查询任务，可按来源、创作模式、状态、是否已有结果、批次 ID 和调用标识筛选。                               |
 | `get_task`          | 查询任务状态和结果，支持通过 `includeCreation` 读取单次创作的参数。                                           |
 | `get_batch`         | 读取本地记录的任务和云端分组状态，支持通过 `includeGroups` 查看分组详情。                                    |
+| `refresh_batch`     | 按批次 ID 发起一轮云端查询并保存可用结果，可等待本轮操作结束。                                             |
 | `resume_task`       | 继续获取或下载原任务的结果。云端任务触发所属批次的一轮查询和结果保存。                                       |
 | `cancel_batch`      | 普通创作仅取消尚未提交的请求；云端批处理向供应商请求取消。                                                   |
 | `find_assets`       | 查询完整图库，支持精确 `assetId` 或 `query` 中的 ID 片段，以及来源筛选。                                     |
@@ -45,7 +46,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 2. 通过 `find_assets` 查找图库图片，或通过 `import_image` 导入素材。按需调用 `get_image` 查看内容。
 3. 构造 `creation`，调用 `validate_creation`。校验范围包括参数、素材、凭据和输出目录。校验失败时，`valid: false` 附带 `issues`，每项包含 `code`、`path` 和 `message`，按需附带 `assetIds`、`allowed` 或 `actual`、`maximum`。例如 `REFERENCE_LIMIT_EXCEEDED` 指向 `creation.references`。批处理提交时路径以 `items.0` 等条目位置开头。
 4. 使用新的 `requestId` 调用 `generate`，或把多个创作条目放入 `submit_batch.items`。
-5. 普通创作返回 `batchId` 和 `taskIds`。使用 `get_task` 查询任务，进行中的任务会返回建议的 `pollAfterMs`。云端批处理返回 `batchId` 和 `taskCount`。使用 `list_tasks({ batchId })` 获取任务 ID，按需为一个未完成任务调用 `resume_task`，再用 `get_batch` 查看刷新后的进度。
+5. 普通创作返回 `batchId` 和 `taskIds`。使用 `get_task` 查询任务，进行中的任务会返回建议的 `pollAfterMs`。云端批处理返回 `batchId` 和 `taskCount`。使用 `get_batch` 查看本地进度，`canRefresh` 为真时可调用 `refresh_batch({ batchId, waitMs: 30000 })`，再用 `list_tasks({ batchId })` 取得结果。
 
 `validate_creation` 通过时返回 `valid: true` 和 `execution`，包括供应商、请求次数、预计图片总数、参考图实际顺序、蒙版目标和另存设置。默认在本地准备图片副本并编译请求，返回与 `orderedReferences` 同序的 `imageDimensions` 和脱敏的 `compiledPrompt` 摘要。传入 `prepare: false` 跳过图片解码和编译。预检不创建任务，不联网验证凭据或下载远程参数素材。图片数量按模型规则估计，最终以任务结果为准。
 
@@ -130,7 +131,7 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 
 普通异步创作收到供应商确认后开始 20 分钟的结果查询窗口。处理中固定间隔 2 秒。断线、限流和暂时性服务故障按连续错误次数等待 2、4、8、16、30 秒；供应商提供更长的 `Retry-After` 时遵循该值。收到有效状态后恢复 2 秒间隔。单次状态请求最多等待 60 秒，且受窗口剩余时间约束。窗口截止后保留原任务和已取得的结果。桌面重试及 `resume_task` 会用原供应商任务 ID 开启新的查询窗口。应用重启沿用已保存的窗口。
 
-云端 Batch 按需刷新。桌面的「刷新状态」「继续获取」和 MCP 的 `resume_task` 发起一轮状态查询，随后保存已可用的结果。`get_task` 和 `get_batch` 读取本地已记录的状态。云端批次的处理和结果保留期限由供应商决定。
+云端 Batch 按需刷新。桌面的「刷新状态」「继续获取」和 MCP 的 `refresh_batch`、云端任务的 `resume_task` 发起一轮状态查询，随后保存已可用的结果。`refresh_batch` 返回更新后的本地进度和 `accepted`，已有操作时返回 `already_running`，没有可刷新分组时返回 `not_refreshable`。普通批次返回 `NOT_CLOUD_BATCH`。可传入 `includeGroups: true` 查看分组最近成功查询时间和查询错误。云端批次的处理和结果保留期限由供应商决定。
 
 `generate` 和 `submit_batch` 必须提供 `requestId`。响应丢失时，使用相同标识和相同参数重试，服务返回原批次并标记 `reused: true`。同一标识搭配不同参数返回 `REQUEST_ID_CONFLICT`。查询批次记录存在期间，这个标识不会创建第二批任务；有意重新生成须使用新标识。幂等标识不代表供应商支持原生幂等。
 
