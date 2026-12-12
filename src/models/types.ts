@@ -75,6 +75,9 @@ export interface ImageTask {
   label: Localized;
   prompt?: "optional" | "none";
   promptOptionalWhen?: string;
+  minReferences: number;
+  maxReferences: number;
+  maxObjects?: number;
   resolutions?: string[];
   perImage?: boolean;
 }

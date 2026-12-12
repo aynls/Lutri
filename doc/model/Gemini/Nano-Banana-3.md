@@ -66,7 +66,7 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - `settings` 包含可选的 `systemPrompt`、`background`、`thinkingLevel`、`webSearch`、`imageSearch`、`safetyTolerance`（high、medium、low、none、off）。
 - `outputFormat` 可选 JPG、PNG、WEBP、SVG。透明背景未选格式时发送 PNG。SVG 和蒙版限 1K、2K 预设，SVG 不能配合搜索或蒙版。
 
-本页记录 Lutri 创作板块的图像请求。未接入专用超分、稠密视觉感知、视频和 PDF 输入任务。
+视频和 PDF 暂不作为参考素材，见[其他能力评估](Nano-Banana-3-Assessment.md)。
 
 ## 图层拆分
 
@@ -83,6 +83,8 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 [Google 对象分割](https://ai.google.dev/gemini-api/docs/image-generation#object-segmentation) · [fal 分割契约](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/segment&expand=openapi-3.0)
 
 开启 `object_segmentation` 后，图 1 是原图，提示词每个非空行描述一个目标。可开启 `marked_image`，图 2 必须是带有圈选、箭头等标注的副本，用于消除歧义。添加一张原图后也可在创作页点击“框选对象”，在原图副本绘制红框并自动作为图 2 添加。原图保持不变。使用标注图时可留空提示词，提取标注指向的单个对象。专用任务始终按原图、标注图的顺序发送。标注图仅作引导，不能同时使用编辑蒙版或图层拆分。
+
+MCP 的 `imageTasks` 用 `minReferences`、`maxReferences` 标明各任务输入范围。对象分割仅在开启标注时接收第 2 张图。`maxObjects` 标明每次分割允许的最大目标数，未声明时 Lutri 不额外限制行数。
 
 - `placement` 可选 `original`（默认，保留原位和比例）和 `centered`（居中）。每个目标预期一张透明抠图，在创作结果中独立保存。模型返回的数量和边缘质量可能受输入影响。
 - fal 使用 `POST https://queue.fal.run/google/nano-banana-3/segment`，传 `image_url`、按行拆出的 `objects`（最多 10 项，仅提供标注时省略）、`placement`、可选 `marked_image_url`。可选项还有 `aspect_ratio`、`resolution`、`thinking_level`、`seed`、`sync_mode`、`safety_tolerance`。读取 `images[].url`。

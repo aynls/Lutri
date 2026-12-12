@@ -14,6 +14,8 @@ export const perceptionTasks: ImageTask[] = kinds.map((field) => ({
   field,
   value: true,
   prompt: "optional",
+  minReferences: 1,
+  maxReferences: 1,
   label: labels[field],
 }));
 

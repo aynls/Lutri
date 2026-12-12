@@ -53,7 +53,7 @@ function segmentPrompt(objects: string[], centered: boolean, marked: boolean) {
 export function withImageTasks(combination: ModelCombination): ModelCombination {
   const { provider } = combination;
   const layers = provider !== "openrouter";
-  const multiple = provider === "fal" || provider === "google" || provider === "comfy";
+  const maxObjects = provider === "fal" ? 10 : provider === "google" || provider === "comfy" ? undefined : 1;
   const imageTasks: ImageTask[] = [];
   if (layers)
     imageTasks.push({
@@ -61,11 +61,16 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       value: true,
       label: label("Separate layers", "图层拆分", "レイヤー分離"),
       prompt: "optional",
+      minReferences: 1,
+      maxReferences: 1,
     });
   imageTasks.push({
     field: "object_segmentation",
     value: true,
     promptOptionalWhen: "marked_image",
+    minReferences: 1,
+    maxReferences: 2,
+    maxObjects,
     label: label("Extract objects", "对象分割", "オブジェクト抽出"),
   });
   if (provider !== "openrouter")
@@ -73,11 +78,14 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       field: provider === "runware" ? "outputFormat" : "svg_layering",
       value: provider === "runware" ? "SVG" : true,
       operation: "svg_layering",
+      minReferences: 0,
+      maxReferences: combination.maxReferences,
       label: label("Layered SVG", "分层 SVG", "レイヤー付き SVG"),
       resolutions: provider === "runware" ? ["1K", "2K"] : undefined,
     });
   // Comfy lists UPSCALE in its schema but rejects even image-only requests.
-  if (provider === "google" || provider === "fal" || provider === "runware") imageTasks.push(upscaleTask);
+  if (provider === "google" || provider === "fal" || provider === "runware")
+    imageTasks.push({ ...upscaleTask, maxReferences: provider === "runware" ? 1 : combination.maxReferences });
   if (provider !== "openrouter") imageTasks.push(...perceptionTasks);
   const selected = (draft: GenerationDraft) =>
     imageTasks.filter(({ field, value }) => draft.parameters[field] === value);
@@ -176,8 +184,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     layerDecomposition: layers ? { maxLayers: 5, fullCanvas: true } : undefined,
     referenceLimit(draft) {
       if (segmenting(draft)) return draft.parameters.marked_image ? 2 : 1;
-      if (mapKind(draft.parameters) || (upscaling(draft) && provider === "runware")) return 1;
-      return combination.maxReferences;
+      return selected(draft)[0]?.maxReferences ?? combination.maxReferences;
     },
     batch: combination.batch ? { ...combination.batch, prepare } : undefined,
     outputCount: (p, prompt = "") =>
@@ -211,7 +218,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         };
       if (!segmenting(draft)) return undefined;
       const count = targets(draft.prompt).length;
-      const limit = provider === "fal" ? 10 : multiple ? undefined : 1;
+      const limit = maxObjects;
       const guided = draft.parameters.marked_image === true;
       return {
         counter: limit ? `${count || Number(guided)} / ${limit}` : String(count || Number(guided)),
@@ -221,7 +228,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
             : label("Describe the object to extract", "描述要提取的对象", "抽出する対象を入力"),
         ),
         limits: localize(
-          multiple
+          maxObjects !== 1
             ? label("One object per line", "每行一个对象", "1行に1つの対象")
             : label("One object", "单个对象", "対象は1つ"),
         ),
@@ -254,12 +261,14 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
           errors.push(
             localize(label("Enter an object to extract", "请输入要提取的对象", "抽出する対象を入力してください")),
           );
-        if (!multiple && count > 1)
+        if (maxObjects && count > maxObjects)
           errors.push(
-            localize(label("One object per request", "每次仅提取一个对象", "1回に1つの対象のみ抽出できます")),
+            localize(
+              maxObjects === 1
+                ? label("One object per request", "每次仅提取一个对象", "1回に1つの対象のみ抽出できます")
+                : label(`Up to ${maxObjects} objects`, `最多 ${maxObjects} 个对象`, `対象は最大${maxObjects}個`),
+            ),
           );
-        if (provider === "fal" && count > 10)
-          errors.push(localize(label("Up to 10 objects", "最多 10 个对象", "対象は最大10個")));
         if (draft.parameters.marked_image) {
           if (draft.references.length !== 2)
             errors.push(

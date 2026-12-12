@@ -562,3 +562,54 @@ test("batch transfer replaces the remembered operation, including Runware's SVG 
   }
   assert.equal(prior.parameters.layer_decomposition, true);
 });
+
+test("MCP advertises executable operations and validates the same guide and prompt rules", async () => {
+  const { modelTools } = await load("services/mcp/models");
+  const { checkCreation } = await load("services/mcp/creation");
+  const checks = { assetExists: async () => true, checkCredential: async () => true };
+  const get = modelTools.find((tool) => tool.definition.name === "get_model");
+  for (const provider of providers) {
+    const { c } = setup(provider);
+    const result = await get.call({ combinationId: c.id });
+    assert.equal(result.structuredContent.ok, true);
+    const { capabilities, parametersSchema } = result.structuredContent.data;
+    assert.equal(capabilities.imageTasks.length, c.imageTasks.length);
+    const references = [0, 1].map((n) => ({ id: "ref" + n, assetId: "asset" + n }));
+    for (const task of capabilities.imageTasks) {
+      assert.ok(Object.hasOwn(parametersSchema.properties, task.field));
+      if (task.operation === "object_segmentation") {
+        assert.deepEqual([task.minReferences, task.maxReferences], [1, 2]);
+        assert.equal(task.maxObjects, { fal: 10, runware: 1, openrouter: 1 }[provider]);
+      } else if (task.operation === "upscale") {
+        assert.equal(task.maxReferences, provider === "runware" ? 1 : 14);
+      } else if (task.operation !== "svg_layering") {
+        assert.deepEqual([task.minReferences, task.maxReferences], [1, 1]);
+      }
+      const input = {
+        combinationId: c.id,
+        parameters: { [task.field]: task.value },
+        references: references.slice(0, 1),
+      };
+      if (task.operation === "layer_decomposition") {
+        const { issues } = await checkCreation(input, "regular", "creation", checks);
+        assert.deepEqual(
+          issues.map((x) => x.code),
+          ["OUTPUT_DIRECTORY_REQUIRED"],
+        );
+        continue;
+      }
+      if (task.operation === "object_segmentation") {
+        input.parameters[task.promptOptionalWhen] = true;
+        input.references = references;
+      } else if (task.prompt === "required") input.prompt = "a blue wave";
+      const { issues } = await checkCreation(input, "regular", "creation", checks);
+      assert.deepEqual(issues, [], provider + " " + task.operation);
+    }
+    if (provider !== "google") continue;
+    const batch = await get.call({ combinationId: c.id, mode: "batch" });
+    const fields = batch.structuredContent.data.parametersSchema.properties;
+    assert.ok(fields.upscale && fields.object_segmentation);
+    assert.equal(fields.previous_interaction_id, undefined);
+    assert.equal(fields.mime_type, undefined);
+  }
+});

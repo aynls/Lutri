@@ -3,11 +3,12 @@ import type { GenerationDraft } from "../../../domain/types";
 import { label, localize } from "../../../i18n";
 import type { CompileContext, ImageTask, ModelCombination } from "../../types";
 
-export const upscaleTask: ImageTask = {
+export const upscaleTask: Omit<ImageTask, "maxReferences"> = {
   field: "upscale",
   value: true,
   label: label("Cloud upscale", "云端超分", "クラウド超解像"),
   prompt: "none",
+  minReferences: 1,
   resolutions: ["2K", "4K", "8K"],
   perImage: true,
 };
