@@ -3,6 +3,7 @@ import type { GenerationBatch, GenerationDraft, GenerationTask, GalleryEntry } f
 import { cancelCloudBatch, canRefreshCloudBatch, isCloudBusy, resumeCloudBatch } from "../../batch/service";
 import { cancelBatch, execute, isTaskScheduled } from "../generation";
 import { POLL_INTERVAL_MS } from "../../providers/polling";
+import { sanitizeDiagnostic } from "../../providers/diagnostics";
 import { getState, subscribeApplication } from "../store";
 import { assetExists, native } from "../native";
 import { identifier, McpError, pageFields, pagination, success, tool } from "./contracts";
@@ -29,6 +30,8 @@ const identityFields = {
   batchId: z.string(),
   status: statuses,
   busy: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
   mode: executionMode,
   origin: z.enum(["manual", "mcp"]).optional(),
   requestId: z.string().optional(),
@@ -163,6 +166,8 @@ function taskIdentity(task: GenerationTask, batch: GenerationBatch | undefined) 
     batchId: task.batchId,
     status: task.status,
     busy: taskBusy(task),
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
     mode: task.cloudGroupId ? "batch" : "regular",
     origin: batch?.origin,
     requestId: batch?.mcpRequest?.id,
@@ -177,7 +182,6 @@ function taskSummary(task: GenerationTask, batch: GenerationBatch | undefined) {
   const assetIds = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
   return {
     ...taskIdentity(task, batch),
-    updatedAt: task.updatedAt,
     prompt: Array.from(task.draft.prompt).slice(0, 160).join(""),
     ...(assetIds.length ? { assetIds } : {}),
   };
@@ -263,7 +267,6 @@ export const taskTools = [
       tasks: z.array(
         z.object({
           ...identityFields,
-          updatedAt: z.number(),
           prompt: z.string(),
           assetIds: z.array(z.string()).optional(),
         }),
@@ -311,13 +314,18 @@ export const taskTools = [
     z.strictObject({
       taskId: identifier,
       waitMs,
-      includeCreation: z.boolean().optional().describe("Include the creation and output settings for this request."),
+      includeCreation: z
+        .boolean()
+        .optional()
+        .describe("Include reusable creation settings, outputs and the recorded compiled prompt when available."),
     }),
     z.object({
       ...identityFields,
       canResume: z.boolean(),
       pollAfterMs: z.number().nullable(),
       error: z.string().optional(),
+      httpStatus: z.number().optional(),
+      compiledPrompt: z.string().optional(),
       results: z.array(taskResult).optional(),
       creation: creationSchema.optional(),
       outputs: z.object({ autoSave: z.boolean(), destination: z.string().optional() }).optional(),
@@ -356,11 +364,13 @@ export const taskTools = [
       return success({
         ...identity,
         error: task.error,
+        httpStatus: task.httpStatus,
         canResume,
         ...(results.length ? { results } : {}),
         ...(includeCreation
           ? {
               creation: creationInput(task.draft),
+              compiledPrompt: task.compiledPrompt === undefined ? undefined : sanitizeDiagnostic(task.compiledPrompt),
               outputs: { autoSave: !!task.draft.outputDirectory, destination: task.draft.outputDirectory },
             }
           : {}),

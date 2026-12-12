@@ -131,6 +131,8 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 
 如需包含部分成功的任务，可用 `hasResults: true` 替代 `status: "completed"`。从任务列表的 `assetIds` 直接获取已保存结果的 ID。通过 `get_task` 查看单张结果的可用性、尺寸、媒体类型和错误。传入 `includeCreation: true` 可读取 `creation` 和 `outputs`。`creation.requestCount` 为 1，表示该任务对应的单次供应商请求。
 
+`list_tasks` 和 `get_task` 都返回 `createdAt` 和 `updatedAt`（Unix 毫秒）。`get_task` 在记录了失败请求的 HTTP 状态时返回 `httpStatus`。开启 `includeCreation` 后，若任务已编译，还会返回保存的 `compiledPrompt` 脱敏摘要，可与预检对照，无需重新读取参考图。
+
 `requestId` 可用于找回同一调用的任务。任务和调用标识保存在本地，重启后仍可查询；已从历史删除的任务不参与任务查询。
 
 ## 重试与错误
