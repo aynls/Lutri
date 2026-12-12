@@ -3,7 +3,7 @@ import type { GenerationBatch, GenerationDraft, GenerationTask, GalleryEntry } f
 import { cancelCloudBatch, isCloudBusy } from "../../batch/service";
 import { cancelBatch, execute, isTaskScheduled } from "../generation";
 import { POLL_INTERVAL_MS } from "../../providers/polling";
-import { getState } from "../store";
+import { getState, subscribeApplication } from "../store";
 import { assetExists, native } from "../native";
 import { identifier, McpError, pagination, success, tool } from "./contracts";
 import { executionMode } from "./creation";
@@ -22,6 +22,39 @@ const statuses = z.enum([
   "cancelled",
   "failed",
 ]);
+
+const waitMs = z
+  .number()
+  .int()
+  .min(0)
+  .max(30000)
+  .optional()
+  .describe(
+    "Wait up to this many milliseconds for current local work to finish. Default 0. Does not start a cloud refresh.",
+  );
+
+async function waitWhile(busy: () => boolean, timeout = 0) {
+  if (!timeout || !busy()) return;
+  await new Promise<void>((resolve) => {
+    function done() {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    }
+    const timer = setTimeout(done, timeout);
+    const unsubscribe = subscribeApplication(() => {
+      if (!busy()) done();
+    });
+  });
+}
+
+function taskBusy(task: GenerationTask) {
+  return task.cloudGroupId ? isCloudBusy(task.batchId) : isTaskScheduled(task.id);
+}
+
+function batchBusy(batch: GenerationBatch) {
+  return batch.cloud ? isCloudBusy(batch.id) : batch.taskIds.some(isTaskScheduled);
+}
 
 function requireTask(id: string) {
   const task = getState().tasks.find((entry) => entry.id === id && !entry.historyDeletedAt);
@@ -89,6 +122,8 @@ function batchProgress(batch: GenerationBatch, includeGroups: boolean) {
   const groups = batch.cloud?.groups;
   return {
     batchId: batch.id,
+    busy: batchBusy(batch),
+    mode: batch.cloud ? "batch" : "regular",
     taskCounts: countByStatus(tasks),
     cloudGroupCounts: groups ? countByStatus(groups) : undefined,
     groups: includeGroups
@@ -183,12 +218,16 @@ export const taskTools = [
   ),
   tool(
     "get_task",
-    "Read a task's status and results. Use result asset IDs with get_image or a subsequent creation.",
+    "Read a task's status and results. Use waitMs=30000 to reduce polling. Use result asset IDs with get_image or a subsequent creation.",
     z.strictObject({
       taskId: identifier,
+      waitMs,
       includeCreation: z.boolean().optional().describe("Include the creation and output settings for this request."),
     }),
-    async ({ taskId, includeCreation }) => {
+    async ({ taskId, includeCreation, waitMs }) => {
+      const initial = requireTask(taskId);
+      if (initial.status !== "completed" && initial.status !== "cancelled")
+        await waitWhile(() => taskBusy(initial), waitMs);
       const task = requireTask(taskId);
       const ids = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
       const entries = ids.length ? await native<GalleryEntry[]>("gallery_entries", { ids }) : [];
@@ -217,7 +256,7 @@ export const taskTools = [
           getState().batches.find((batch) => batch.id === task.batchId),
         ),
         error: task.error,
-        canResume: resumable(task),
+        canResume: !taskBusy(task) && resumable(task),
         ...(results.length ? { results } : {}),
         ...(includeCreation
           ? {
@@ -238,9 +277,14 @@ export const taskTools = [
     "Read locally recorded task and cloud group counts. Use resume_task to refresh a cloud batch and list_tasks with batchId to find its results.",
     z.strictObject({
       batchId: identifier,
+      waitMs,
       includeGroups: z.boolean().optional().describe("Include individual cloud group states and errors."),
     }),
-    async ({ batchId, includeGroups = false }) => success(batchProgress(requireBatch(batchId), includeGroups)),
+    async ({ batchId, includeGroups = false, waitMs }) => {
+      const batch = requireBatch(batchId);
+      await waitWhile(() => batchBusy(batch), waitMs);
+      return success(batchProgress(requireBatch(batchId), includeGroups));
+    },
     { readOnly: true },
   ),
   tool(
@@ -252,8 +296,7 @@ export const taskTools = [
       const receipt = { taskId, batchId: task.cloudGroupId ? task.batchId : undefined };
       if (task.status === "completed" || task.status === "cancelled")
         return success({ ...receipt, accepted: false, reason: "terminal" });
-      if (isTaskScheduled(taskId) || (task.cloudGroupId && isCloudBusy(task.batchId)))
-        return success({ ...receipt, accepted: false, reason: "already_running" });
+      if (taskBusy(task)) return success({ ...receipt, accepted: false, reason: "already_running" });
       if (!resumable(task))
         throw new McpError(
           "TASK_NOT_RESUMABLE",

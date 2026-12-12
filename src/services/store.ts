@@ -77,13 +77,14 @@ export function updateState(next: Partial<ApplicationState>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
+export function subscribeApplication(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 export function useApplication() {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, getState);
+  return useSyncExternalStore(subscribeApplication, getState);
 }
 let deviceRefresh: Promise<void> | undefined;
 export function refreshUpscaleDevices(): Promise<void> {
