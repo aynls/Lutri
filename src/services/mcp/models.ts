@@ -44,6 +44,12 @@ function capabilities(combination: ModelCombination) {
         }
       : null,
     promptLimit,
+    imageTasks: combination.imageTasks?.map(({ field, value, label, prompt }) => ({
+      field,
+      value,
+      name: label.en,
+      prompt: prompt ?? ("required" as const),
+    })),
     layerDecomposition: combination.fields.some((field) => field.key === "layer_decomposition"),
   };
 }
@@ -157,6 +163,16 @@ export const modelTools = [
         regions: z.object({ max: z.number(), control: z.string(), targetReferenceId: z.boolean() }).nullable(),
         promptLimit: z.object({ min: z.number().optional(), max: z.number() }).optional(),
         layerDecomposition: z.boolean(),
+        imageTasks: z
+          .array(
+            z.object({
+              field: z.string(),
+              value: z.union([z.literal(true), z.string()]),
+              name: z.string(),
+              prompt: z.enum(["required", "optional", "none"]),
+            }),
+          )
+          .optional(),
       }),
       parametersSchema: z.looseObject({}),
       documentation: z.object({ name: z.string(), content: z.string() }).optional(),

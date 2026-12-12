@@ -34,7 +34,13 @@ import { resolveParameterAssets, storeParameterAssets, parameterAssetIds } from 
 import { sanitizeDiagnostic } from "../providers/diagnostics";
 import { deletingTaskIds } from "./taskLocks";
 import { submittedPrompt } from "../providers/submittedPrompt";
-import { editTargetId, orderedCreationDraft, validateCreation } from "../models/creation";
+import {
+  activeImageTask,
+  editTargetId,
+  missingRequiredPrompt,
+  orderedCreationDraft,
+  validateCreation,
+} from "../models/creation";
 import { resolveOutputs, type OutputOptions } from "./outputs";
 import { fullCanvasResult, validateLayerSources } from "../providers/layers";
 
@@ -106,8 +112,7 @@ async function createBatch(
 ) {
   const combination = combinationById(draft.combinationId);
   const errors = validateDraft(draft, maxRequestCount(getState().preferences));
-  if (!draft.prompt.trim() && !draft.parameters.layer_decomposition && !draft.parameters.structured_prompt)
-    errors.push("prompt");
+  if (missingRequiredPrompt(draft, combination)) errors.push("prompt");
   if (errors.length) throw new Error(errors.join("\n"));
   await validateLayerDirectory(draft);
   if (!(await native<boolean>("credential_present", { provider: combination.provider })))
@@ -552,12 +557,10 @@ async function runTask(id: string, action: TaskExecution) {
         regions: regionsWithoutReferences(task.draft.regions, missingIds),
         mask: task.draft.mask && missingIds.has(task.draft.mask.referenceId) ? undefined : task.draft.mask,
       };
-      const creationErrors = validateCreation(executionDraft, combination);
-      if (
-        executionDraft.parameters.layer_decomposition === true ||
-        executionDraft.parameters.object_segmentation === true
-      )
-        creationErrors.push(...validateDraft(executionDraft, maxRequestCount(getState().preferences)));
+      const creationErrors =
+        executionDraft.parameters.layer_decomposition || activeImageTask(executionDraft, combination)
+          ? validateDraft(executionDraft, maxRequestCount(getState().preferences))
+          : validateCreation(executionDraft, combination);
       if (creationErrors.length) throw new Error(creationErrors.join("\n"));
       if (
         executionDraft.mask &&

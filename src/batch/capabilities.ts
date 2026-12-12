@@ -3,6 +3,7 @@ import { combinations, combinationById } from "../models";
 import type { CompileContext, ModelCombination } from "../models/types";
 import { initialDraft, validateFields, values } from "../models/shared";
 import { draftIssues } from "../models/validateDraft";
+import { missingRequiredPrompt } from "../models/creation";
 import { inlineData } from "../models/requests";
 import { submittedPrompt } from "../providers/submittedPrompt";
 import { b } from "./messages";
@@ -32,7 +33,7 @@ export function batchDraftIssues(draft: GenerationDraft, requirePrompt = true, t
   const errors = draftIssues(draft, batchRequestLimit, targets);
   if (!combination.batch)
     errors.push({ code: "MODEL_MODE_UNSUPPORTED", path: "combinationId", message: b("unsupported") });
-  if (requirePrompt && !draft.prompt.trim() && !draft.parameters.layer_decomposition)
+  if (requirePrompt && missingRequiredPrompt(draft, combination))
     errors.push({ code: "PROMPT_REQUIRED", path: "prompt", message: b("promptRequired") });
   for (const key of combination.batch?.unsupportedFields ?? []) {
     if (

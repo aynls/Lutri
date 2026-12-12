@@ -1,10 +1,9 @@
 import { c } from "../../../create/messages";
-import { compilePrompt } from "../../../domain/references";
 import type { GenerationDraft } from "../../../domain/types";
 import { label, localize, t } from "../../../i18n";
 import { number, select, toggle } from "../../fields";
 import { request, validateFields, values } from "../../shared";
-import type { CompileContext, FieldDefinition, ModelCombination } from "../../types";
+import type { CompileContext, FieldDefinition, ImageTask, ModelCombination } from "../../types";
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
 const segmenting = (draft: GenerationDraft) => draft.parameters.object_segmentation === true;
@@ -55,31 +54,32 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
   const { provider } = combination;
   const layers = provider !== "openrouter";
   const multiple = provider === "fal" || provider === "google" || provider === "comfy";
-  const controls: FieldDefinition[] = [];
+  const imageTasks: ImageTask[] = [];
   if (layers)
-    controls.push(
-      {
-        ...toggle("layer_decomposition", ["Separate layers", "图层拆分", "レイヤー分離"], {
-          default: false,
-          allowDefault: false,
-        }),
-        visible: (draft) => !segmenting(draft) || separating(draft),
-      },
-      {
-        ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
-        default: 4,
-        allowDefault: false,
-        visible: separating,
-      },
-    );
+    imageTasks.push({
+      field: "layer_decomposition",
+      value: true,
+      label: label("Separate layers", "图层拆分", "レイヤー分離"),
+      prompt: "optional",
+    });
+  imageTasks.push({
+    field: "object_segmentation",
+    value: true,
+    label: label("Extract objects", "对象分割", "オブジェクト抽出"),
+  });
+  const controls: FieldDefinition[] = imageTasks.map(({ field, label }) => ({
+    key: field,
+    label,
+    kind: "toggle",
+  }));
+  if (layers)
+    controls.push({
+      ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
+      default: 4,
+      allowDefault: false,
+      visible: separating,
+    });
   controls.push(
-    {
-      ...toggle("object_segmentation", ["Extract objects", "对象分割", "オブジェクト抽出"], {
-        default: false,
-        allowDefault: false,
-      }),
-      visible: (draft) => !separating(draft) || segmenting(draft),
-    },
     {
       ...select("placement", ["Placement", "对象位置", "配置"], ["original", "centered"]),
       default: "original",
@@ -129,6 +129,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
 
   return {
     ...combination,
+    imageTasks,
     fields,
     groups: combination.groups?.map((group) =>
       group.id === "generation"
@@ -163,7 +164,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (!separating(draft) && !segmenting(draft))
         return [...validateFields(controls, draft), ...combination.validate(draft)];
       const errors = validateFields(fields, draft);
-      if (separating(draft) && segmenting(draft))
+      if (imageTasks.filter(({ field, value }) => draft.parameters[field] === value).length > 1)
         errors.push(localize(label("Choose one task", "请选择一种任务", "タスクを1つ選択してください")));
       if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
       if (segmenting(draft)) {
@@ -179,10 +180,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         if (provider === "fal" && count > 10)
           errors.push(localize(label("Up to 10 objects", "最多 10 个对象", "対象は最大10個")));
         if (draft.parameters.marked_image) {
-          if (
-            draft.references.length !== 2 ||
-            (draft.creationMode === "edit" && draft.editTargetId !== draft.references[0]?.id)
-          )
+          if (draft.references.length !== 2)
             errors.push(
               localize(
                 label(
@@ -203,7 +201,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (!separating(context.draft) && !segmenting(context.draft)) return combination.compile(context);
       if (provider === "fal") {
         const { layer_decomposition, object_segmentation, marked_image, ...params } = values(fields, context.draft);
-        const prompt = compilePrompt(context.draft, context.draft.references);
+        const prompt = context.prompt;
         const endpoint = layer_decomposition ? "layer-decomposition" : "segment";
         return request("fal", "https://queue.fal.run/google/nano-banana-3/" + endpoint, {
           ...params,

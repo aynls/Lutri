@@ -26,7 +26,7 @@ import { BrandMark } from "./components/ModelIcon";
 import { OutputControls } from "./components/OutputControls";
 import { ModelSelector } from "./create/components/ModelSelector";
 import { CreationControl } from "./create/components/CreationControl";
-import { editTargetId } from "./models/creation";
+import { activeImageTask, editTargetId, missingRequiredPrompt } from "./models/creation";
 import type { ModelCombination } from "./models/types";
 import type { CreationMode, GalleryEntry, GenerationDraft } from "./domain/types";
 import { missingPromptReferences, regionsWithoutReferences } from "./domain/references";
@@ -600,10 +600,8 @@ export default function App() {
   if (!isBatch && state.preferences.outputs?.generationAuto && !state.preferences.outputs.directory?.trim())
     validation.push(t("saveDirectoryRequired"));
   const expectedImages = state.draft.requestCount * combination.outputCount(state.draft.parameters, state.draft.prompt);
-  const promptEmpty =
-    !state.draft.prompt.trim() &&
-    !state.draft.parameters.layer_decomposition &&
-    !state.draft.parameters.structured_prompt;
+  const promptEmpty = missingRequiredPrompt(state.draft, combination);
+  const imageTask = activeImageTask(state.draft, combination);
   const canSubmit =
     state.ready && !submitting && !batchBusy && !modeBusy && (isBatch || credential === true) && !promptEmpty;
   const queuedBatches = state.batches.filter(
@@ -731,9 +729,9 @@ export default function App() {
                     onAdd={(source) => void addSource(source).catch(onError)}
                     onView={view}
                     limit={referenceLimit(combination, state.draft)}
-                    primary={!combination.creationControl && combination.primaryReference}
+                    primary={!imageTask && !combination.creationControl && combination.primaryReference}
                     targetId={editTargetId(state.draft, combination)}
-                    stableTarget={!!combination.creationControl && state.draft.creationMode === "edit"}
+                    stableTarget={!imageTask && !!combination.creationControl && state.draft.creationMode === "edit"}
                     onNotice={(notice) => void message(notice, { title: "Lutri", kind: "warning" })}
                   />
                 )}

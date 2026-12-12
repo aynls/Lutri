@@ -1,11 +1,33 @@
 import type { GenerationDraft, Json } from "../domain/types";
 import { compilePrompt } from "../domain/references";
 import { c } from "../create/messages";
-import type { DraftIssue, ModelCombination } from "./types";
+import type { DraftIssue, ImageTask, ModelCombination } from "./types";
 
 export const creationMode = (draft: GenerationDraft) => draft.creationMode ?? "auto";
 
+export function activeImageTask(draft: GenerationDraft, combination: ModelCombination) {
+  return combination.imageTasks?.find(({ field, value }) => draft.parameters[field] === value);
+}
+
+export function missingRequiredPrompt(draft: GenerationDraft, combination: ModelCombination) {
+  return (
+    !draft.prompt.trim() &&
+    !draft.parameters.layer_decomposition &&
+    !draft.parameters.structured_prompt &&
+    !activeImageTask(draft, combination)?.prompt
+  );
+}
+
+export function selectImageTask(draft: GenerationDraft, combination: ModelCombination, next?: ImageTask) {
+  const parameters = { ...draft.parameters };
+  for (const { field, value } of combination.imageTasks ?? [])
+    if (parameters[field] === value) delete parameters[field];
+  if (next) parameters[next.field] = next.value;
+  return { ...draft, parameters };
+}
+
 export function editTargetId(draft: GenerationDraft, combination: ModelCombination): string | undefined {
+  if (activeImageTask(draft, combination)) return undefined;
   if (!combination.creationControl) return combination.primaryReference ? draft.references[0]?.id : undefined;
   if (creationMode(draft) === "generate") return undefined;
   return creationMode(draft) === "edit" ? draft.editTargetId : draft.references[0]?.id;
@@ -36,6 +58,7 @@ export function creationPrompt(
 
 export function creationIssues(draft: GenerationDraft, combination: ModelCombination): DraftIssue[] {
   const errors: DraftIssue[] = [];
+  if (combination.creationControl && activeImageTask(draft, combination)) return errors;
   const add = (code: string, path: string, message: string) => errors.push({ code, path, message });
   if (!combination.creationControl) {
     if (draft.creationMode !== undefined || draft.editTargetId !== undefined)
@@ -102,6 +125,8 @@ export function withCreationControl(combination: ModelCombination): ModelCombina
         ? (draft) => (creationMode(draft) === "generate" ? combination.maxReferences : 1)
         : combination.referenceLimit,
     compile(context) {
+      // Dedicated image tasks use the supplied order and their own prompt protocol.
+      if (activeImageTask(context.draft, combination)) return combination.compile(context);
       const errors = validateCreation(context.draft, combination);
       if (errors.length) throw new Error(errors.join("\n"));
       const draft = orderedCreationDraft(context.draft, combination);

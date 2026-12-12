@@ -65,6 +65,14 @@ export interface ParameterGroup {
   collapsed?: boolean;
 }
 
+/** A mutually exclusive operation selected by a model parameter. */
+export interface ImageTask {
+  field: string;
+  value: true | string;
+  label: Localized;
+  prompt?: "optional" | "none";
+}
+
 export type MaskBounds = readonly [top: number, left: number, bottom: number, right: number];
 
 export interface MaskCoverage {
@@ -148,6 +156,7 @@ export interface ModelCombination {
   maxRegions?: number;
   fields: FieldDefinition[];
   groups?: ParameterGroup[];
+  imageTasks?: ImageTask[];
   primaryReference?: boolean;
   /** Opt-in creation intent. Native routes use the prompt as written. */
   creationControl?: "prompt" | "style" | "context" | "native";

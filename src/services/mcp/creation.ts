@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { GenerationDraft, Parameters } from "../../domain/types";
 import { combinationById } from "../../models";
 import { initialDraft, maxRequestCount, referenceLimit } from "../../models/shared";
-import { editTargetId, orderedCreationDraft } from "../../models/creation";
+import { editTargetId, missingRequiredPrompt, orderedCreationDraft } from "../../models/creation";
 import type { DraftIssue, FieldDefinition, ModelCombination } from "../../models/types";
 import { draftIssues } from "../../models/validateDraft";
 import { batchDraftIssues, compileBatchRequest } from "../../batch/capabilities";
@@ -201,16 +201,11 @@ function creationIssues(
       path: "editTargetId",
       message: "Set creationMode to edit to select a source image, or omit editTargetId.",
     });
-  if (
-    mode === "regular" &&
-    !draft.prompt.trim() &&
-    !draft.parameters.layer_decomposition &&
-    !draft.parameters.structured_prompt
-  )
+  if (mode === "regular" && missingRequiredPrompt(draft, combination))
     issues.push({
       code: "PROMPT_REQUIRED",
       path: "prompt",
-      message: "A prompt is required unless layer_decomposition or structured_prompt supplies the request.",
+      message: "This operation requires a prompt.",
     });
   const missing = missingPromptReferences(draft);
   if (missing.length)

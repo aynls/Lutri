@@ -185,7 +185,13 @@ export function ParameterField({
 }
 
 export function ParameterFields(props: FormProps) {
-  const visible = props.combination.fields.filter((field) => !field.visible || field.visible(props.draft));
+  const visible = props.combination.fields.flatMap((field) => {
+    if (field.visible && !field.visible(props.draft)) return [];
+    const task = props.combination.imageTasks?.find((entry) => entry.field === field.key);
+    if (!task) return [field];
+    if (task.value === true || props.draft.parameters[field.key] === task.value) return [];
+    return [{ ...field, options: field.options?.filter((option) => option !== task.value) }];
+  });
   const groups = props.combination.groups ?? [];
   const assigned = new Set(groups.flatMap((group) => [...group.fields]));
   const remaining = visible.filter((field) => !assigned.has(field.key)).map((field) => field.key);

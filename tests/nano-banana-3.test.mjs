@@ -1,0 +1,210 @@
+// Run with node --test tests/nano-banana-3.test.mjs. No credentials or network required.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { createServer } from "vite";
+
+globalThis.window = new EventTarget();
+globalThis.localStorage = { getItem: () => null };
+const server = await createServer({
+  configFile: false,
+  optimizeDeps: { noDiscovery: true },
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  appType: "custom",
+});
+after(() => server.close());
+const load = (path) => server.ssrLoadModule("/src/" + path + ".ts");
+const { combinations, combinationById } = await load("models/index");
+const { initialDraft } = await load("models/shared");
+const { activeImageTask, selectImageTask, missingRequiredPrompt, orderedCreationDraft } = await load("models/creation");
+const { validateDraft } = await load("models/validateDraft");
+const { compileBatchRequest, validateBatchDraft } = await load("batch/capabilities");
+const { imageResults } = await load("providers/results");
+const { fullCanvasResult, validateLayerSources } = await load("providers/layers");
+const { submittedPrompt } = await load("providers/submittedPrompt");
+const model = "gemini-nano-banana-3";
+const providers = combinations.filter((c) => c.model === model).map((c) => c.provider);
+const [a, b, mask] = ["YQ==", "Yg==", "bQ=="].map((s) => "data:image/png;base64," + s);
+
+function setup(provider, parameters = {}, prompt = "", images = []) {
+  const c = combinationById(model + ":" + provider);
+  const base = initialDraft(c);
+  const draft = {
+    ...base,
+    prompt,
+    parameters: { ...base.parameters, ...parameters },
+    references: images.map((_, i) => ({ id: "ref" + i, purpose: "reference", assetId: "asset" + i })),
+    layerOutputDirectory: parameters.layer_decomposition ? "D:/output" : undefined,
+  };
+  const ctx = { draft, prompt, images, taskId: crypto.randomUUID(), configuration: {} };
+  return { c, draft, ctx };
+}
+
+test("all five routes retain their normal image protocol", () => {
+  assert.deepEqual([...providers].sort(), ["comfy", "fal", "google", "openrouter", "runware"]);
+  for (const provider of providers) {
+    const { c, draft, ctx } = setup(
+      provider,
+      { aspect_ratio: "16:9", resolution: "8K", background: "transparent" },
+      "paint a lake",
+    );
+    assert.deepEqual(validateDraft(draft, 20), []);
+    const req = c.compile(ctx);
+    if (provider === "runware") assert.deepEqual([req.body[0].width, req.body[0].height], [10880, 6120]);
+    if (provider === "fal") assert.equal(req.url, "https://queue.fal.run/google/nano-banana-3");
+    if (provider === "google") assert.equal(req.body.response_format.background, "transparent");
+    if (provider === "comfy") assert.equal(req.body.generationConfig.imageConfig.background, "TRANSPARENT");
+    if (provider === "openrouter") assert.equal(req.body.resolution, "8K");
+  }
+});
+
+test("mask metadata follows the selected image through ordering and batch compilation", () => {
+  for (const provider of providers) {
+    const { c, draft, ctx } = setup(provider, { resolution: "1K" }, "paint red", [a, b]);
+    const fal = provider === "fal";
+    if (fal) Object.assign(draft, { creationMode: "edit", editTargetId: "ref1" });
+    draft.mask = { referenceId: fal ? "ref1" : "ref0", assetId: "mask" };
+    ctx.mask = mask;
+    if (!c.mask) {
+      assert.ok(validateDraft(draft, 20).length);
+      continue;
+    }
+    assert.deepEqual(validateDraft(draft, 20), []);
+    const body = c.compile(ctx).body;
+    if (fal) {
+      assert.deepEqual(body.image_urls, [b, a]);
+      assert.equal(body.mask_url, mask);
+    }
+    if (provider === "google") {
+      assert.deepEqual(
+        body.input.slice(1).map((x) => x.annotations?.[0].reference_type),
+        ["base_image", undefined, "mask"],
+      );
+      const parts = compileBatchRequest(c, ctx).body.contents[0].parts;
+      assert.deepEqual(
+        parts.slice(1).map((x) => x.imageMetadata?.referenceType),
+        ["BASE_IMAGE", undefined, "MASK"],
+      );
+    }
+    if (provider === "runware") assert.equal(body[0].inputs.maskImage, mask);
+    draft.mask.referenceId = fal ? "ref0" : "ref1";
+    assert.ok(validateDraft(draft, 20).length);
+  }
+});
+
+test("task switches retain inputs and switch off edit-mode reordering", () => {
+  const { c, draft } = setup("fal", { marked_image: true }, "hat", [a, b]);
+  Object.assign(draft, { creationMode: "edit", editTargetId: "ref1" });
+  const task = c.imageTasks.find((t) => t.field === "object_segmentation");
+  const selected = selectImageTask(draft, c, task);
+  assert.equal(activeImageTask(selected, c), task);
+  assert.equal(orderedCreationDraft(selected, c).references[0].id, "ref0");
+  assert.deepEqual(c.validate(selected), []);
+  const changed = selectImageTask(
+    selected,
+    c,
+    c.imageTasks.find((t) => t.field === "layer_decomposition"),
+  );
+  assert.ok(!changed.parameters.object_segmentation);
+  assert.equal(changed.prompt, draft.prompt);
+  const basic = selectImageTask(changed, c);
+  assert.equal(activeImageTask(basic, c), undefined);
+  assert.equal(orderedCreationDraft(basic, c).references[0].id, "ref1");
+  assert.ok(c.validate({ ...selected, parameters: { ...selected.parameters, layer_decomposition: true } }).length);
+});
+
+test("each layer route requests one stack and preserves the back-to-front order", () => {
+  for (const provider of ["google", "comfy", "fal", "runware"]) {
+    const { c, draft, ctx } = setup(
+      provider,
+      { layer_decomposition: true, num_layers: 3, background: "transparent" },
+      "",
+      [a],
+    );
+    assert.equal(missingRequiredPrompt(draft, c), false);
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.ok(validateDraft({ ...draft, references: [] }, 20).length);
+    assert.ok(validateDraft({ ...draft, layerOutputDirectory: undefined }, 20).length);
+    assert.ok(c.validate({ ...draft, parameters: { ...draft.parameters, num_layers: 7 } }).length);
+    const r = c.compile(ctx);
+    assert.doesNotMatch(JSON.stringify(r.body), /layer_decomposition|"transparent"|"TRANSPARENT"/);
+    if (provider === "google") {
+      assert.equal(r.body.response_format.mime_type, "image/png");
+      assert.deepEqual(validateBatchDraft(draft), []);
+      assert.match(compileBatchRequest(c, ctx).prompt, /3 full-canvas/);
+    }
+    if (provider === "fal") {
+      assert.ok(r.url.endsWith("/layer-decomposition"));
+      assert.equal(r.body.num_layers, 3);
+      assert.equal(r.body.image_url, a);
+    }
+    if (provider === "runware") assert.equal(r.body[0].outputFormat, "PNG");
+    const urls = ["a", "b", "c"];
+    const parts = urls.map((fileUri) => ({ fileData: { mimeType: "image/png", fileUri } }));
+    const raw = {
+      fal: { layers: urls.map((url) => ({ url })) },
+      runware: {
+        data: [
+          {
+            imageURL: "a",
+            outputs: {
+              layers: [
+                { url: "b", zIndex: 1 },
+                { url: "c", zIndex: 2 },
+              ],
+            },
+          },
+        ],
+      },
+      google: { steps: [{ type: "model_output", content: urls.map((uri) => ({ type: "image", uri })) }] },
+      comfy: { candidates: [{ content: { parts: [{ ...parts[0], thought: true }, ...parts] } }] },
+    }[provider];
+    const results = fullCanvasResult(imageResults(c.protocol, raw, draft));
+    assert.equal(results.length, 1);
+    const sources = results[0].layerSources;
+    assert.deepEqual(
+      sources.map((x) => x.zIndex),
+      [0, 1, 2],
+    );
+    assert.deepEqual(
+      sources.map((x) => x.url),
+      urls,
+    );
+    assert.equal(validateLayerSources(sources, 5), undefined);
+    assert.ok(validateLayerSources([...sources, sources[1]], 5));
+  }
+});
+
+test("segmentation counts non-empty lines and keeps the clean and marked images separate", () => {
+  for (const provider of providers) {
+    const multi = ["google", "comfy", "fal"].includes(provider);
+    const prompt = multi ? "red circle\n\nblue square" : "red circle";
+    const { c, draft, ctx } = setup(
+      provider,
+      { object_segmentation: true, marked_image: true, placement: "centered", background: "opaque" },
+      prompt,
+      [a, b],
+    );
+    assert.equal(c.outputCount(draft.parameters, prompt), multi ? 2 : 1);
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.ok(c.validate({ ...draft, references: [draft.references[0]] }).length);
+    assert.ok(c.validate({ ...draft, mask: { referenceId: "ref0" } }).length);
+    if (!multi) assert.ok(c.validate({ ...draft, prompt: "a\nb" }).length);
+    const r = c.compile(ctx),
+      body = JSON.stringify(r.body);
+    assert.doesNotMatch(body, /object_segmentation|num_layers|num_images|opaque|OPAQUE/);
+    if (provider === "fal") {
+      assert.ok(r.url.endsWith("/segment"));
+      assert.deepEqual(r.body.objects, ["red circle", "blue square"]);
+      assert.equal(submittedPrompt(r), "red circle\nblue square");
+      assert.equal(r.body.image_url, a);
+      assert.equal(r.body.marked_image_url, b);
+      assert.ok(c.validate({ ...draft, prompt: "hat\n".repeat(11) }).length);
+    } else {
+      assert.match(body, /transparent/i);
+      assert.match(body, /Image 2 marks/);
+      assert.match(body, /Center the subject/);
+    }
+    if (provider === "google")
+      assert.equal(compileBatchRequest(c, ctx).body.generationConfig.imageConfig.background, "TRANSPARENT");
+  }
+});
