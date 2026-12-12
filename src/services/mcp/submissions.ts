@@ -6,6 +6,7 @@ import { submitBatch } from "../generation";
 import { getState } from "../store";
 import { identifier, McpError, success, tool } from "./contracts";
 import {
+  batchChecks,
   checkedOutput,
   checkCreation,
   creationSchema,
@@ -151,15 +152,16 @@ export const submissionTools = [
         if (input.items.reduce((sum, item) => sum + (item.requestCount ?? 1), 0) > batchRequestLimit)
           throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
         const items = [];
+        const checks = batchChecks();
         for (const [index, item] of input.items.entries())
           items.push({
             id: crypto.randomUUID(),
             clientItemId: item.itemId,
-            draft: await requireCreation(item, "batch", `items.${index}`),
+            draft: await requireCreation(item, "batch", `items.${index}`, checks),
           });
         const output = await checkedOutput("batch", input);
         try {
-          return await submitCloudBatch({ items, output, mcpRequest: request });
+          return await submitCloudBatch({ checkedItems: items, output, mcpRequest: request });
         } catch (error) {
           if (error instanceof BatchBusyError)
             throw new McpError(
@@ -168,8 +170,17 @@ export const submissionTools = [
               undefined,
               true,
             );
-          if (error instanceof BatchValidationError)
-            throw new McpError("INVALID_CREATION", "Correct the batch items before submitting.", error.issues);
+          if (error instanceof BatchValidationError) {
+            const issues = items.flatMap((item, index) =>
+              (error.issues[item.id] ?? []).map((message) => ({
+                code: "INPUT_PREPARATION_FAILED",
+                path: `items.${index}`,
+                itemId: item.clientItemId,
+                message,
+              })),
+            );
+            throw new McpError("INVALID_CREATION", "Correct the batch items before submitting.", issues);
+          }
           throw error;
         }
       }),

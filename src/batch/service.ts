@@ -132,9 +132,33 @@ async function groupTasks(group: CloudBatchGroup, status: GenerationTask["status
   }));
 }
 
-/** Validate and prepare every item before uploading anything or emptying the draft. */
+async function validateWorkspaceItems(items: BatchDraftItem[], directory?: string) {
+  if (directory && !(await native<boolean>("layer_directory_available", { directory }))) throw new Error(directory);
+  const credentials = new Map(
+    await Promise.all(
+      [...new Set(items.map((item) => combinationById(item.draft.combinationId).provider))].map(
+        async (provider) => [provider, await native<boolean>("credential_present", { provider })] as const,
+      ),
+    ),
+  );
+  const issues: Record<string, string[]> = {};
+  for (const item of items) {
+    const errors = validateBatchDraft(item.draft);
+    const combination = combinationById(item.draft.combinationId);
+    if (!credentials.get(combination.provider)) errors.push(`${combination.provider}: ${b("credentials")}`);
+    const ids = [
+      ...item.draft.references.map((reference) => reference.assetId),
+      ...(item.draft.mask ? [item.draft.mask.assetId] : []),
+    ];
+    if ((await Promise.all(ids.map(assetExists))).some((exists) => !exists)) errors.push(b("missingAsset"));
+    if (errors.length) issues[item.id] = errors;
+  }
+  if (Object.keys(issues).length) throw new BatchValidationError(issues);
+}
+
+/** MCP supplies its own checked drafts. Both paths prepare all files before any upload. */
 export async function submitCloudBatch(options?: {
-  items: BatchDraftItem[];
+  checkedItems: BatchDraftItem[];
   output: OutputOptions;
   mcpRequest: NonNullable<GenerationBatch["mcpRequest"]>;
 }): Promise<GenerationBatch> {
@@ -146,31 +170,10 @@ export async function submitCloudBatch(options?: {
     if (!options) await flushWrites();
     const workspace = getState().creation;
     if (!options && workspace.editing) throw new Error(b("pendingEdit"));
-    const items = structuredClone(options?.items ?? workspace.items);
+    const items = options?.checkedItems ?? structuredClone(workspace.items);
     if (!items.length) throw new Error(b("empty"));
     const output = resolveOutputs("batch", options?.output);
-    if (output.directory && !(await native<boolean>("layer_directory_available", { directory: output.directory })))
-      throw new Error(output.directory);
-    const credentials = new Map(
-      await Promise.all(
-        [...new Set(items.map((item) => combinationById(item.draft.combinationId).provider))].map(
-          async (provider) => [provider, await native<boolean>("credential_present", { provider })] as const,
-        ),
-      ),
-    );
-    const issues: Record<string, string[]> = {};
-    for (const item of items) {
-      const errors = validateBatchDraft(item.draft);
-      const combination = combinationById(item.draft.combinationId);
-      if (!credentials.get(combination.provider)) errors.push(`${combination.provider}: ${b("credentials")}`);
-      const ids = [
-        ...item.draft.references.map((reference) => reference.assetId),
-        ...(item.draft.mask ? [item.draft.mask.assetId] : []),
-      ];
-      if ((await Promise.all(ids.map(assetExists))).some((exists) => !exists)) errors.push(b("missingAsset"));
-      if (errors.length) issues[item.id] = errors;
-    }
-    if (Object.keys(issues).length) throw new BatchValidationError(issues);
+    if (!options) await validateWorkspaceItems(items, output.directory);
     const now = Date.now();
     const batch: GenerationBatch = {
       id: crypto.randomUUID(),

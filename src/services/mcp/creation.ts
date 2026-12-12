@@ -117,22 +117,27 @@ function fieldSchema(field: FieldDefinition): z.ZodType {
   return schema.nullish().meta({ description: field.label.en, default: field.default });
 }
 
+const parameterSchemas = new Map<string, z.ZodObject>();
 export function parametersSchema(combination: ModelCombination, mode: ExecutionMode = "regular") {
+  const key = `${mode}:${combination.id}`;
+  const existing = parameterSchemas.get(key);
+  if (existing) return existing;
   const unsupported = mode === "batch" ? (combination.batch?.unsupportedFields ?? []) : [];
   const fields = combination.fields.filter((field) => !unsupported.includes(field.key));
-  return z.strictObject(Object.fromEntries(fields.map((field) => [field.key, fieldSchema(field)])));
+  const schema = z.strictObject(Object.fromEntries(fields.map((field) => [field.key, fieldSchema(field)])));
+  parameterSchemas.set(key, schema);
+  return schema;
 }
 
-export function modelById(id: string) {
+export function modelById(id: string, path = "combinationId") {
   try {
     return combinationById(id);
   } catch {
-    throw new McpError("MODEL_NOT_FOUND", `Unknown model/provider combination: ${id}`);
+    throw new McpError("MODEL_NOT_FOUND", `Unknown model/provider combination: ${id}`, { path });
   }
 }
 
-export function creationDraft(input: CreationInput): GenerationDraft {
-  const combination = modelById(input.combinationId);
+function creationDraft(input: CreationInput, combination: ModelCombination): GenerationDraft {
   const base = initialDraft(combination);
   return {
     ...base,
@@ -158,8 +163,12 @@ export interface CreationIssue extends DraftIssue {
   allowed?: (string | number)[];
 }
 
-function creationIssues(input: CreationInput, draft: GenerationDraft, mode: ExecutionMode): CreationIssue[] {
-  const combination = modelById(input.combinationId);
+function creationIssues(
+  input: CreationInput,
+  draft: GenerationDraft,
+  mode: ExecutionMode,
+  combination: ModelCombination,
+): CreationIssue[] {
   const parameters = parametersSchema(combination, mode).safeParse(input.parameters ?? {});
   if (!parameters.success) {
     return parameters.error.issues.flatMap((issue) => {
@@ -224,9 +233,29 @@ function creationIssues(input: CreationInput, draft: GenerationDraft, mode: Exec
   return issues;
 }
 
-export async function checkCreation(input: CreationInput, mode: ExecutionMode, root = "creation") {
-  const draft = creationDraft(input);
-  const issues: CreationIssue[] = creationIssues(input, draft, mode);
+function checkOnce(check: (key: string) => Promise<boolean>) {
+  const results = new Map<string, Promise<boolean>>();
+  return (key: string) => {
+    const result = results.get(key) ?? check(key);
+    results.set(key, result);
+    return result;
+  };
+}
+
+const checkCredential = (provider: string) => native<boolean>("credential_present", { provider });
+export function batchChecks() {
+  return { assetExists: checkOnce(assetExists), checkCredential: checkOnce(checkCredential) };
+}
+
+export async function checkCreation(
+  input: CreationInput,
+  mode: ExecutionMode,
+  root = "creation",
+  checks = { assetExists, checkCredential },
+) {
+  const combination = modelById(input.combinationId, `${root}.combinationId`);
+  const draft = creationDraft(input, combination);
+  const issues = creationIssues(input, draft, mode, combination);
   if (
     draft.parameters.layer_decomposition === true &&
     draft.layerOutputDirectory &&
@@ -244,7 +273,8 @@ export async function checkCreation(input: CreationInput, mode: ExecutionMode, r
       ...parameterAssetIds(draft.parameters),
     ]),
   ];
-  const missing = (await Promise.all(ids.map(async (id) => ((await assetExists(id)) ? [] : [id])))).flat();
+  const available = await Promise.all(ids.map(checks.assetExists));
+  const missing = ids.filter((_, index) => !available[index]);
   if (missing.length)
     issues.push({
       code: "ASSET_UNAVAILABLE",
@@ -252,8 +282,8 @@ export async function checkCreation(input: CreationInput, mode: ExecutionMode, r
       message: "Referenced image assets are missing.",
       assetIds: missing,
     });
-  const { provider } = modelById(input.combinationId);
-  if (!(await native<boolean>("credential_present", { provider })))
+  const { provider } = combination;
+  if (!(await checks.checkCredential(provider)))
     issues.push({
       code: "CREDENTIAL_REQUIRED",
       path: "combinationId",
@@ -262,8 +292,13 @@ export async function checkCreation(input: CreationInput, mode: ExecutionMode, r
   return { draft, issues: issues.map((issue) => ({ ...issue, path: issue.path ? `${root}.${issue.path}` : root })) };
 }
 
-export async function requireCreation(input: CreationInput, mode: ExecutionMode, root?: string) {
-  const { draft, issues } = await checkCreation(input, mode, root);
+export async function requireCreation(
+  input: CreationInput,
+  mode: ExecutionMode,
+  root?: string,
+  checks?: ReturnType<typeof batchChecks>,
+) {
+  const { draft, issues } = await checkCreation(input, mode, root, checks);
   const first = issues[0];
   if (first) {
     const code = ["ASSET_UNAVAILABLE", "CREDENTIAL_REQUIRED", "MODEL_MODE_UNSUPPORTED"].includes(first.code)
