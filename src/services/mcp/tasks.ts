@@ -361,6 +361,6 @@ export const taskTools = [
       const cancelled = await cancelBatch(batchId);
       return success({ batchId, scope: "queued_requests", cancelled });
     },
-    { idempotent: true, external: true },
+    { idempotent: true, external: true, destructive: true },
   ),
 ];

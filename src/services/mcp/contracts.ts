@@ -76,7 +76,7 @@ export function tool<S extends z.ZodType>(
   description: string,
   schema: S,
   handler: (input: z.output<S>) => Promise<ToolResult>,
-  behavior: { readOnly?: boolean; idempotent?: boolean; external?: boolean } = {},
+  behavior: { readOnly?: boolean; idempotent?: boolean; external?: boolean; destructive?: boolean } = {},
 ) {
   return {
     definition: {
@@ -86,7 +86,7 @@ export function tool<S extends z.ZodType>(
       outputSchema,
       annotations: {
         readOnlyHint: behavior.readOnly ?? false,
-        destructiveHint: false,
+        destructiveHint: behavior.destructive ?? false,
         idempotentHint: behavior.readOnly || behavior.idempotent || false,
         openWorldHint: behavior.external ?? false,
       },
