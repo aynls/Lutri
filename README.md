@@ -83,7 +83,7 @@ A useful workbench also takes care of what happens after each experiment.
 
 **Build a collection of your own.** Manage generated images and reference materials in the gallery. Organize them with favorites and custom boards, then reuse them for creation or upscaling.
 
-**Bring your AI assistant into the workflow.** A built-in local MCP server lets agents discover models, submit regular creation or cloud batches, find gallery assets by asset ID, and retrieve previous task results.
+**Bring your AI assistant into the workflow.** A built-in local MCP server lets agents discover models, submit regular creation or cloud batches, filter gallery assets by ID, board, tag or model, and retrieve previous task results.
 
 **Feel at home on your desktop.** Chinese, English, and Japanese interfaces, with light, dark, and system themes.
 
@@ -118,7 +118,7 @@ npm run format:check
 
 Save your provider keys in Settings, then select a model and provider in the creation workspace. Each combination has its own fields, constraints, and request compiler. Writer uses a separate OpenAI-compatible model configuration. Enter the base endpoint, including a path such as `/v1` where needed, without `/chat/completions`.
 
-Enable Streamable HTTP or stdio in Settings and copy the corresponding configuration into your client. Both transports require Lutri to be running and can be enabled independently. Streamable HTTP listens on a loopback address. stdio connects through local interprocess communication, and disabling it closes all stdio connections. Agents can create independently of your drafts, search the complete gallery, and retrieve saved task results, including results outside the gallery. See the [MCP tool reference](doc/mcp.md) for parameters, request IDs, and workflows.
+Enable Streamable HTTP or stdio in Settings and copy the corresponding configuration into your client. Both transports require Lutri to be running and can be enabled independently. Streamable HTTP listens on a loopback address. stdio connects through local interprocess communication, and disabling it closes all stdio connections. Agents can create independently of your drafts, search favorites and boards, and retrieve saved task results, including results outside the gallery. See the [MCP tool reference](doc/mcp.md) for parameters, request IDs, and workflows.
 
 ### Local upscaling and platform builds
 

@@ -11,6 +11,8 @@ const CURATED: &str = "collection='assets' AND COALESCE(json_extract(body,'$.sta
 #[serde(rename_all = "camelCase")]
 pub struct GalleryQuery {
     pub collection: Option<String>,
+    pub board_id: Option<String>,
+    pub favorite: Option<bool>,
     pub search: Option<String>,
     pub from: Option<i64>,
     pub until: Option<i64>,
@@ -38,15 +40,25 @@ fn query_sql(query: &GalleryQuery) -> (String, Vec<SqlValue>) {
             serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()).into(),
         );
     }
+    let mut board_id = query.board_id.as_deref();
     if let Some(collection) = query.collection.as_deref().filter(|v| *v != "all") {
         match collection {
             "favorites" => add("json_extract(body,'$.favorite')= ?", 1.into()),
             "generated" | "imported" => add("json_extract(body,'$.source')= ?", collection.to_string().into()),
-            _ => add(
-                "EXISTS(SELECT 1 FROM json_each(body,'$.boardIds') WHERE value= ?)",
-                collection.to_string().into(),
-            ),
+            _ => board_id = Some(collection),
         }
+    }
+    if let Some(id) = board_id {
+        add(
+            "EXISTS(SELECT 1 FROM json_each(body,'$.boardIds') WHERE value= ?)",
+            id.to_string().into(),
+        );
+    }
+    if let Some(favorite) = query.favorite {
+        add(
+            "COALESCE(json_extract(body,'$.favorite'),0)= ?",
+            i64::from(favorite).into(),
+        );
     }
     if let Some(search) = query.search.as_ref().filter(|v| !v.trim().is_empty()) {
         add("instr(lower(id), lower(?)) > 0", search.trim().to_string().into());

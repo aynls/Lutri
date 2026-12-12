@@ -30,7 +30,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 | `refresh_batch`     | 按批次 ID 发起一轮云端查询并保存可用结果，可等待本轮操作结束。                                             |
 | `resume_task`       | 继续获取或下载原任务的结果。云端任务触发所属批次的一轮查询和结果保存。                                       |
 | `cancel_batch`      | 普通创作仅取消尚未提交的请求；云端批处理向供应商请求取消。                                                   |
-| `find_assets`       | 查询完整图库，支持精确 `assetId` 或 `query` 中的 ID 片段，以及来源筛选。                                     |
+| `find_assets`       | 查询已收藏或加入图板的图片，支持资产 ID、图板、标签、模型、来源和时间等组合筛选。                           |
 | `get_image`         | 按 asset ID 读取图库图片或未入库结果；默认返回 PNG 预览，`variant: "original"` 读取原图。原始 SVG 返回文本。 |
 | `import_image`      | 将本地图片或 Base64 图片持久导入参考素材库，返回 asset ID。                                                  |
 
@@ -94,6 +94,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 `autoSave` 和 `destination` 位于提交工具的顶层，控制额外另存副本。所有结果始终保存为本地资产，可通过任务记录和 asset ID 访问。`find_assets` 只搜索已收藏或加入图板的资源；导入和生成图片不会自动进入资源库。
 
 未指定时继承对应创作模式的页面设置，提交时固定。`destination` 必须是已经存在的绝对目录；提供目录会开启额外另存为，显式 `autoSave: false` 可关闭。分层输出额外需要 `creation.layerOutputDirectory`。
+
+用 `find_assets({ includeFilters: true, limit: 1 })` 可发现全图库的图板、标签、模型和供应商标识。可组合 `boardId`、`favorite`、`tag`、`model`、`provider`、`source`、`kind`、`orientation` 筛选。加入时间使用 Unix 毫秒，包含 `from`，不含 `until`。`sort` 可选 `newest`、`oldest`、`size`（按文件大小降序）。`query` 只匹配 ID 片段。返回的 `provenance.taskId` 可用于追溯创作。
 
 导入本地图片时调用 `import_image`：
 

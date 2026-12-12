@@ -1,39 +1,71 @@
 import { z } from "zod";
 import type { GalleryEntry } from "../../domain/types";
 import { importAsset, native } from "../native";
-import { refreshGallery } from "../store";
+import { getState, refreshGallery } from "../store";
 import { identifier, McpError, pagination, success, tool } from "./contracts";
+
+async function assetFilters() {
+  const { counts, tags, model, provider } = await native<{
+    counts: Record<string, number>;
+    tags: string[];
+    model: string[];
+    provider: string[];
+  }>("gallery_facets");
+  return {
+    boards: getState().boards.map(({ id, name }) => ({ boardId: id, name, count: counts[id] ?? 0 })),
+    tags,
+    models: model,
+    providers: provider,
+  };
+}
 
 export const assetTools = [
   tool(
     "find_assets",
-    "Find images explicitly kept in favorites or boards by exact asset ID or ID fragment. Working files remain accessible by asset ID and through creation task records. Defaults: newest first, limit 20.",
+    "Search favorites and boards. Combine filters or request includeFilters to discover boards, tags, model and provider IDs. Use list_tasks for unlisted creations. Defaults: newest first, limit 20.",
     z.strictObject({
       assetId: identifier.optional(),
-      query: z.string().optional(),
+      query: z.string().optional().describe("Case-insensitive asset ID fragment."),
       source: z.enum(["generated", "imported"]).optional(),
+      favorite: z.boolean().optional(),
+      boardId: identifier.optional(),
+      tag: identifier.optional(),
+      model: identifier.optional(),
+      provider: identifier.optional(),
+      kind: z.enum(["generation", "import", "upscale"]).optional(),
+      orientation: z.enum(["landscape", "portrait", "square"]).optional(),
+      from: z.number().int().optional().describe("Inclusive added time, Unix milliseconds."),
+      until: z.number().int().optional().describe("Exclusive added time, Unix milliseconds."),
+      sort: z.enum(["newest", "oldest", "size"]).optional(),
+      includeFilters: z.boolean().optional().describe("Also list filter values across the whole curated gallery."),
       ...pagination,
     }),
-    async (input) => {
-      const offset = input.offset ?? 0,
-        limit = input.limit ?? 20;
+    async ({ assetId, query, source, includeFilters, offset = 0, limit = 20, ...filters }) => {
       const page = await native<{ entries: GalleryEntry[]; total: number }>("gallery_query", {
         query: {
-          ids: input.assetId ? [input.assetId] : undefined,
-          search: input.query,
-          collection: input.source ?? "all",
+          ...filters,
+          ids: assetId ? [assetId] : undefined,
+          search: query,
+          collection: source,
         },
         offset,
         limit,
       });
       return success({
-        assets: page.entries.map(({ asset, availability }) => ({
+        assets: page.entries.map(({ asset, availability, source, addedAt, favorite, boardIds, tags, provenance }) => ({
           assetId: asset.id,
           mediaType: asset.mediaType,
           width: asset.width,
           height: asset.height,
-          availability,
+          availability: availability ?? "unknown",
+          source,
+          addedAt,
+          favorite,
+          boardIds,
+          tags,
+          provenance,
         })),
+        filters: includeFilters ? await assetFilters() : undefined,
         total: page.total,
         nextOffset: offset + page.entries.length < page.total ? offset + page.entries.length : null,
       });
