@@ -326,6 +326,12 @@ export const taskTools = [
       const initial = requireTask(taskId);
       await waitWhile(() => taskBusy(initial), waitMs);
       const task = requireTask(taskId);
+      // Read scheduler state alongside this task snapshot, before asset I/O can race task completion.
+      const identity = taskIdentity(
+        task,
+        getState().batches.find((batch) => batch.id === task.batchId),
+      );
+      const canResume = !identity.busy && resumable(task);
       const ids = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
       const entries = ids.length ? await native<GalleryEntry[]>("gallery_entries", { ids }) : [];
       const assets = new Map(entries.map((entry) => [entry.asset.id, entry]));
@@ -348,12 +354,9 @@ export const taskTools = [
         }),
       );
       return success({
-        ...taskIdentity(
-          task,
-          getState().batches.find((batch) => batch.id === task.batchId),
-        ),
+        ...identity,
         error: task.error,
-        canResume: !taskBusy(task) && resumable(task),
+        canResume,
         ...(results.length ? { results } : {}),
         ...(includeCreation
           ? {
@@ -361,7 +364,7 @@ export const taskTools = [
               outputs: { autoSave: !!task.draft.outputDirectory, destination: task.draft.outputDirectory },
             }
           : {}),
-        pollAfterMs: taskBusy(task) ? POLL_INTERVAL_MS : null,
+        pollAfterMs: identity.busy ? POLL_INTERVAL_MS : null,
       });
     },
     { readOnly: true },
