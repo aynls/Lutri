@@ -72,6 +72,7 @@ export interface ImageTask {
   value: true | string;
   label: Localized;
   prompt?: "optional" | "none";
+  promptOptionalWhen?: string;
   resolutions?: string[];
   perImage?: boolean;
 }

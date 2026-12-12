@@ -35,6 +35,7 @@ function layerPrompt(count: number, instructions: string) {
 }
 
 function segmentPrompt(objects: string[], centered: boolean, marked: boolean) {
+  if (marked && !objects.length) objects = ["The single object indicated by the mark in Image 2."];
   return [
     marked
       ? "Image 1 is the clean source. Image 2 marks the target. Use it only as a guide. Never copy the marks."
@@ -64,6 +65,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
   imageTasks.push({
     field: "object_segmentation",
     value: true,
+    promptOptionalWhen: "marked_image",
     label: label("Extract objects", "对象分割", "オブジェクト抽出"),
   });
   if (provider !== "openrouter")
@@ -209,9 +211,14 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (!segmenting(draft)) return undefined;
       const count = targets(draft.prompt).length;
       const limit = provider === "fal" ? 10 : multiple ? undefined : 1;
+      const guided = draft.parameters.marked_image === true;
       return {
-        counter: limit ? `${count} / ${limit}` : String(count),
-        placeholder: localize(label("Describe the object to extract", "描述要提取的对象", "抽出する対象を入力")),
+        counter: limit ? `${count || Number(guided)} / ${limit}` : String(count || Number(guided)),
+        placeholder: localize(
+          guided
+            ? label("Marked object (optional)", "标注对象说明（可选）", "マークした対象の説明（任意）")
+            : label("Describe the object to extract", "描述要提取的对象", "抽出する対象を入力"),
+        ),
         limits: localize(
           multiple
             ? label("One object per line", "每行一个对象", "1行に1つの対象")
@@ -242,7 +249,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
       if (segmenting(draft)) {
         const count = targets(draft.prompt).length;
-        if (!count)
+        if (!count && !draft.parameters.marked_image)
           errors.push(
             localize(label("Enter an object to extract", "请输入要提取的对象", "抽出する対象を入力してください")),
           );

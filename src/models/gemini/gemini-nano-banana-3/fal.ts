@@ -51,9 +51,10 @@ export function compileFalTask(context: CompileContext, params: Parameters, cont
     return submit("svg-layering", { prompt, ...(images.length ? { image_urls: images } : {}) });
   if (controls.layer_decomposition)
     return submit("layer-decomposition", { image_url: images[0], prompt, num_layers: controls.num_layers });
+  const objects = targets(prompt);
   return submit("segment", {
     image_url: images[0],
-    objects: targets(prompt),
+    ...(objects.length ? { objects } : {}),
     placement: controls.placement,
     ...(controls.marked_image ? { marked_image_url: images[1] } : {}),
   });

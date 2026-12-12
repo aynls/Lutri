@@ -15,12 +15,10 @@ export function outputsPerRequest(draft: GenerationDraft, combination: ModelComb
 }
 
 export function missingRequiredPrompt(draft: GenerationDraft, combination: ModelCombination) {
-  return (
-    !draft.prompt.trim() &&
-    !draft.parameters.layer_decomposition &&
-    !draft.parameters.structured_prompt &&
-    !activeImageTask(draft, combination)?.prompt
-  );
+  const { parameters } = draft;
+  if (draft.prompt.trim() || parameters.layer_decomposition || parameters.structured_prompt) return false;
+  const task = activeImageTask(draft, combination);
+  return !task?.prompt && !(task?.promptOptionalWhen && parameters[task.promptOptionalWhen] === true);
 }
 
 export function selectImageTask(draft: GenerationDraft, combination: ModelCombination, next?: ImageTask) {

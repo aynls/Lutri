@@ -75,10 +75,10 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 
 [Google 对象分割](https://ai.google.dev/gemini-api/docs/image-generation#object-segmentation) · [fal 分割契约](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/segment&expand=openapi-3.0)
 
-开启 `object_segmentation` 后，图 1 是原图，提示词每个非空行描述一个目标。可开启 `marked_image`，图 2 必须是带有圈选、箭头等标注的副本，用于消除歧义。fal 编辑模式应选图 1 为底图。标注图仅作引导，不能同时使用编辑蒙版或图层拆分。
+开启 `object_segmentation` 后，图 1 是原图，提示词每个非空行描述一个目标。可开启 `marked_image`，图 2 必须是带有圈选、箭头等标注的副本，用于消除歧义。使用标注图时可留空提示词，提取标注指向的单个对象。专用任务始终按原图、标注图的顺序发送。标注图仅作引导，不能同时使用编辑蒙版或图层拆分。
 
 - `placement` 可选 `original`（默认，保留原位和比例）和 `centered`（居中）。每个目标预期一张透明抠图，在创作结果中独立保存。模型返回的数量和边缘质量可能受输入影响。
-- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/segment`，传 `image_url`、按行拆出的 `objects`（最多 10 项）、`placement`、可选 `marked_image_url`。可选项还有 `aspect_ratio`、`resolution`、`thinking_level`、`seed`、`sync_mode`、`safety_tolerance`。读取 `images[].url`。
+- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/segment`，传 `image_url`、按行拆出的 `objects`（最多 10 项，仅提供标注时省略）、`placement`、可选 `marked_image_url`。可选项还有 `aspect_ratio`、`resolution`、`thinking_level`、`seed`、`sync_mode`、`safety_tolerance`。读取 `images[].url`。
 - Google（含 Batch）与 Comfy 使用透明背景和分对象指令，按行请求多张 PNG。Runware 和 OpenRouter 使用透明背景和单对象指令，Lutri 每个请求限一个目标。Runware 指定 PNG。OpenRouter 不发送未声明的格式参数。四个渠道均不发送 fal 的专用字段。
 
 ## 分层 SVG

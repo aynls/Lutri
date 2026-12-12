@@ -169,6 +169,7 @@ export const modelTools = [
               value: z.union([z.literal(true), z.string()]),
               name: z.string(),
               prompt: z.enum(["required", "optional", "none"]),
+              promptOptionalWhen: z.string().optional(),
               resolutions: z.array(z.string()).optional(),
               perImage: z.boolean().optional(),
             }),

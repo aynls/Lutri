@@ -434,3 +434,27 @@ test("instance selection toggles matching colors without changing unrelated pain
   toggleInstance(map, mask, 2, 0);
   assert.deepEqual(mask, rgba(black, black, black, white, white));
 });
+
+test("a visual guide alone identifies a single target without a user prompt", () => {
+  for (const provider of providers) {
+    const { c, draft, ctx } = setup(provider, { object_segmentation: true, marked_image: true }, "", [a, b]);
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.equal(missingRequiredPrompt(draft, c), false);
+    assert.equal(c.outputCount(draft.parameters, draft.prompt), 1);
+    assert.ok(c.validate({ ...draft, references: [draft.references[0]] }).length);
+    const req = c.compile(ctx);
+    if (provider === "fal") {
+      assert.equal(req.body.image_url, a);
+      assert.equal(req.body.marked_image_url, b);
+      assert.equal(req.body.objects, undefined);
+    } else assert.match(submittedPrompt(req), /single object indicated/);
+    if (provider === "google") {
+      assert.deepEqual(validateBatchDraft(draft), []);
+      assert.match(compileBatchRequest(c, ctx).prompt, /single object indicated/);
+    }
+    draft.parameters.marked_image = false;
+    draft.references.pop();
+    assert.equal(missingRequiredPrompt(draft, c), true);
+    assert.ok(c.validate(draft).length);
+  }
+});
