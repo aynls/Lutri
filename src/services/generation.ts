@@ -118,12 +118,12 @@ async function createBatch(
     updatedAt: now,
     draft: structuredClone(draft),
     status: "queued",
-    feedPublishedThrough: combination.outputCount(draft.parameters) - 1,
+    feedPublishedThrough: combination.outputCount(draft.parameters, draft.prompt) - 1,
     results: [],
   }));
   batch.taskIds = tasks.map((task) => task.id);
   const slots = tasks.flatMap((task) =>
-    Array.from({ length: combination.outputCount(draft.parameters) }, (_, resultIndex) => ({
+    Array.from({ length: combination.outputCount(draft.parameters, draft.prompt) }, (_, resultIndex) => ({
       id: crypto.randomUUID(),
       taskId: task.id,
       resultIndex,
@@ -208,7 +208,7 @@ export async function receive(
   });
   task.status = "downloading";
   const publishedThrough =
-    (task.feedPublishedThrough ?? combination.outputCount(task.draft.parameters) - 1) - removedCount;
+    (task.feedPublishedThrough ?? combination.outputCount(task.draft.parameters, task.draft.prompt) - 1) - removedCount;
   task.feedPublishedThrough = Math.max(publishedThrough, task.results.length - 1);
   if (metadata) {
     const known = new Map<string, string>();
@@ -536,7 +536,10 @@ async function runTask(id: string, action: TaskExecution) {
         mask: task.draft.mask && missingIds.has(task.draft.mask.referenceId) ? undefined : task.draft.mask,
       };
       const creationErrors = validateCreation(executionDraft, combination);
-      if (executionDraft.parameters.layer_decomposition === true)
+      if (
+        executionDraft.parameters.layer_decomposition === true ||
+        executionDraft.parameters.object_segmentation === true
+      )
         creationErrors.push(...validateDraft(executionDraft, maxRequestCount(getState().preferences)));
       if (creationErrors.length) throw new Error(creationErrors.join("\n"));
       if (

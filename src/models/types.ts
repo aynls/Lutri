@@ -150,7 +150,7 @@ export interface ModelCombination {
   /** Opt-in creation intent. Native routes use the prompt as written. */
   creationControl?: "prompt" | "style" | "context" | "native";
   promptLimit?: { min?: number; max: number };
-  measurePrompt?: (draft: GenerationDraft) => PromptUsage;
+  measurePrompt?: (draft: GenerationDraft) => PromptUsage | undefined;
   inputPolicy?: InputPolicy | ((draft: GenerationDraft) => InputPolicy);
   Form: ComponentType<FormProps>;
   documentationPath: string;
@@ -159,5 +159,5 @@ export interface ModelCombination {
   initialRecovery?: (taskId: string, submitUrl: string) => Recovery;
   /** Use the final response's order for results planned together by the model. */
   deferPartialResults?: (parameters: Parameters) => boolean;
-  outputCount: (parameters: Parameters) => number;
+  outputCount: (parameters: Parameters, prompt?: string) => number;
 }

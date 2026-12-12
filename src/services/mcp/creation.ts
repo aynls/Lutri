@@ -346,7 +346,7 @@ export async function previewCreation(
     maxReferences: referenceLimit(combination, draft),
     maskTarget: draft.mask?.referenceId,
     requestCount: draft.requestCount,
-    expectedImages: draft.requestCount * combination.outputCount(draft.parameters),
+    expectedImages: draft.requestCount * combination.outputCount(draft.parameters, draft.prompt),
     ...output,
     layerOutputDirectory: draft.parameters.layer_decomposition ? draft.layerOutputDirectory : undefined,
   };

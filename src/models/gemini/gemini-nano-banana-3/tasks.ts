@@ -1,12 +1,13 @@
 import { c } from "../../../create/messages";
 import { compilePrompt } from "../../../domain/references";
 import type { GenerationDraft } from "../../../domain/types";
-import { t } from "../../../i18n";
-import { number, toggle } from "../../fields";
+import { label, localize, t } from "../../../i18n";
+import { number, select, toggle } from "../../fields";
 import { request, validateFields, values } from "../../shared";
 import type { CompileContext, FieldDefinition, ModelCombination } from "../../types";
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
+const segmenting = (draft: GenerationDraft) => draft.parameters.object_segmentation === true;
 const taskFields = new Set([
   "aspect_ratio",
   "resolution",
@@ -28,20 +29,72 @@ function layerPrompt(count: number, instructions: string) {
     .join("\n");
 }
 
+function targets(prompt: string) {
+  return prompt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function segmentPrompt(objects: string[], centered: boolean, marked: boolean) {
+  return [
+    marked
+      ? "Image 1 is the clean source. Image 2 marks the target. Use it only as a guide. Never copy the marks."
+      : "",
+    `Extract these ${objects.length} subjects from Image 1. Return one separate transparent RGBA PNG per subject in order. Exclude all other objects.`,
+    centered
+      ? "Center the subject with even transparent margins."
+      : "Keep the original canvas, position and scale without cropping.",
+    ...objects.map((object, i) => `${i + 1}. ${object}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function withImageTasks(combination: ModelCombination): ModelCombination {
-  if (combination.provider === "openrouter") return combination;
-  const controls: FieldDefinition[] = [
-    toggle("layer_decomposition", ["Separate layers", "图层拆分", "レイヤー分離"], {
-      default: false,
-      allowDefault: false,
-    }),
+  const { provider } = combination;
+  const layers = provider !== "openrouter";
+  const multiple = provider === "fal" || provider === "google" || provider === "comfy";
+  const controls: FieldDefinition[] = [];
+  if (layers)
+    controls.push(
+      {
+        ...toggle("layer_decomposition", ["Separate layers", "图层拆分", "レイヤー分離"], {
+          default: false,
+          allowDefault: false,
+        }),
+        visible: (draft) => !segmenting(draft) || separating(draft),
+      },
+      {
+        ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
+        default: 4,
+        allowDefault: false,
+        visible: separating,
+      },
+    );
+  controls.push(
     {
-      ...number("num_layers", ["Layers", "图层数", "レイヤー数"], 3, 6),
-      default: 4,
-      allowDefault: false,
-      visible: separating,
+      ...toggle("object_segmentation", ["Extract objects", "对象分割", "オブジェクト抽出"], {
+        default: false,
+        allowDefault: false,
+      }),
+      visible: (draft) => !separating(draft) || segmenting(draft),
     },
-  ];
+    {
+      ...select("placement", ["Placement", "对象位置", "配置"], ["original", "centered"]),
+      default: "original",
+      allowDefault: false,
+      visible: segmenting,
+      optionLabels: { original: label("Original", "原位", "元の位置"), centered: label("Centered", "居中", "中央") },
+    },
+    {
+      ...toggle("marked_image", ["Image 2 as visual guide", "图 2 为标注图", "画像2を目印に使用"], {
+        default: false,
+        allowDefault: false,
+      }),
+      visible: segmenting,
+    },
+  );
   const fields = [
     ...controls,
     ...combination.fields.map((field) =>
@@ -49,20 +102,27 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         ? field
         : {
             ...field,
-            visible: (draft: GenerationDraft) => !separating(draft) && (!field.visible || field.visible(draft)),
+            visible: (draft: GenerationDraft) =>
+              !separating(draft) && !segmenting(draft) && (!field.visible || field.visible(draft)),
           },
     ),
   ];
 
   function prepare(context: CompileContext): CompileContext {
-    if (!separating(context.draft)) return context;
-    const { num_layers, ...parameters } = values(fields, context.draft);
-    parameters.thinking_level ??= "high";
-    if (combination.provider === "runware") parameters.outputFormat = "PNG";
-    else parameters.mime_type = "image/png";
+    if (!separating(context.draft) && !segmenting(context.draft)) return context;
+    const { num_layers, layer_decomposition, object_segmentation, placement, marked_image, ...parameters } = values(
+      fields,
+      context.draft,
+    );
+    if (layer_decomposition) parameters.thinking_level ??= "high";
+    if (object_segmentation) parameters.background = "transparent";
+    if (provider === "runware") parameters.outputFormat = "PNG";
+    else if (provider !== "openrouter") parameters.mime_type = "image/png";
     return {
       ...context,
-      prompt: layerPrompt(Number(num_layers), context.prompt),
+      prompt: layer_decomposition
+        ? layerPrompt(Number(num_layers), context.prompt)
+        : segmentPrompt(targets(context.prompt), placement === "centered", !!marked_image),
       draft: { ...context.draft, parameters },
     };
   }
@@ -75,26 +135,81 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         ? { ...group, fields: [...controls.map((field) => field.key), ...group.fields] }
         : group,
     ),
-    layerDecomposition: { maxLayers: 5, fullCanvas: true },
+    layerDecomposition: layers ? { maxLayers: 5, fullCanvas: true } : undefined,
+    referenceLimit: (draft) =>
+      segmenting(draft) ? (draft.parameters.marked_image ? 2 : 1) : combination.maxReferences,
     batch: combination.batch ? { ...combination.batch, prepare } : undefined,
-    outputCount: (p) => (p.layer_decomposition ? 1 : combination.outputCount(p)),
+    outputCount: (p, prompt = "") =>
+      p.layer_decomposition
+        ? 1
+        : p.object_segmentation
+          ? Math.max(1, targets(prompt).length)
+          : combination.outputCount(p),
+    measurePrompt(draft) {
+      if (!segmenting(draft)) return undefined;
+      const count = targets(draft.prompt).length;
+      const limit = provider === "fal" ? 10 : multiple ? undefined : 1;
+      return {
+        counter: limit ? `${count} / ${limit}` : String(count),
+        limits: localize(
+          multiple
+            ? label("One object per line", "每行一个对象", "1行に1つの対象")
+            : label("One object", "单个对象", "対象は1つ"),
+        ),
+        error: limit && count > limit ? `≤ ${limit}` : undefined,
+      };
+    },
     validate(draft) {
-      if (!separating(draft)) return combination.validate(draft);
+      if (!separating(draft) && !segmenting(draft))
+        return [...validateFields(controls, draft), ...combination.validate(draft)];
       const errors = validateFields(fields, draft);
-      if (draft.references.length !== 1) errors.push(c("singleLayerSource"));
+      if (separating(draft) && segmenting(draft))
+        errors.push(localize(label("Choose one task", "请选择一种任务", "タスクを1つ選択してください")));
+      if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
+      if (segmenting(draft)) {
+        const count = targets(draft.prompt).length;
+        if (!count)
+          errors.push(
+            localize(label("Enter an object to extract", "请输入要提取的对象", "抽出する対象を入力してください")),
+          );
+        if (!multiple && count > 1)
+          errors.push(
+            localize(label("One object per request", "每次仅提取一个对象", "1回に1つの対象のみ抽出できます")),
+          );
+        if (provider === "fal" && count > 10)
+          errors.push(localize(label("Up to 10 objects", "最多 10 个对象", "対象は最大10個")));
+        if (draft.parameters.marked_image) {
+          if (
+            draft.references.length !== 2 ||
+            (draft.creationMode === "edit" && draft.editTargetId !== draft.references[0]?.id)
+          )
+            errors.push(
+              localize(
+                label(
+                  "Add the original, then the marked copy",
+                  "请依次添加原图和标注图",
+                  "元画像、マーク付き画像の順に追加してください",
+                ),
+              ),
+            );
+        } else if (draft.references.length !== 1) errors.push(c("singleEditImage"));
+      }
       if (draft.mask) errors.push(t("unsupportedMask"));
       if (combination.promptLimit && draft.prompt.length > combination.promptLimit.max)
         errors.push(`${c("promptLimit")}: ≤ ${combination.promptLimit.max}`);
       return errors;
     },
     compile(context) {
-      if (!separating(context.draft)) return combination.compile(context);
-      if (combination.provider === "fal") {
-        const { layer_decomposition, ...params } = values(fields, context.draft);
-        return request("fal", "https://queue.fal.run/google/nano-banana-3/layer-decomposition", {
+      if (!separating(context.draft) && !segmenting(context.draft)) return combination.compile(context);
+      if (provider === "fal") {
+        const { layer_decomposition, object_segmentation, marked_image, ...params } = values(fields, context.draft);
+        const prompt = compilePrompt(context.draft, context.draft.references);
+        const endpoint = layer_decomposition ? "layer-decomposition" : "segment";
+        return request("fal", "https://queue.fal.run/google/nano-banana-3/" + endpoint, {
           ...params,
           image_url: context.images[0],
-          prompt: compilePrompt(context.draft, context.draft.references),
+          ...(object_segmentation ? { objects: targets(prompt) } : { prompt }),
+          ...(marked_image ? { marked_image_url: context.images[1] } : {}),
         });
       }
       return combination.compile(prepare(context));

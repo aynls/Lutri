@@ -12,6 +12,8 @@ export function submittedPrompt(request: CompiledRequest): string {
     if (typeof value === "string") return [value];
     if (Array.isArray(value)) return value.flatMap(text);
     if (!value || typeof value !== "object") return [];
+    if (request.url === "https://queue.fal.run/google/nano-banana-3/segment" && Array.isArray(value.objects))
+      return value.objects.filter((item): item is string => typeof item === "string");
     for (const key of ["prompt", "positivePrompt", "text", "text_prompt"])
       if (typeof value[key] === "string") return [value[key] as string];
     const settings = value.settings;

@@ -599,6 +599,7 @@ export default function App() {
     : validateDraft(state.draft, maxRequestCount(state.preferences), validationTargets);
   if (!isBatch && state.preferences.outputs?.generationAuto && !state.preferences.outputs.directory?.trim())
     validation.push(t("saveDirectoryRequired"));
+  const expectedImages = state.draft.requestCount * combination.outputCount(state.draft.parameters, state.draft.prompt);
   const promptEmpty =
     !state.draft.prompt.trim() &&
     !state.draft.parameters.layer_decomposition &&
@@ -856,9 +857,7 @@ export default function App() {
                               ? b("save")
                               : b("add")
                             : `${sent ? c("sent") : t("generate")}${
-                                state.draft.requestCount * combination.outputCount(state.draft.parameters) > 1
-                                  ? ` · ${state.draft.requestCount * combination.outputCount(state.draft.parameters)} ${t("imageCount")}`
-                                  : ""
+                                expectedImages > 1 ? ` · ${expectedImages} ${t("imageCount")}` : ""
                               }`}
                       </span>
                     </span>

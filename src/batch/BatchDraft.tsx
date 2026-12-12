@@ -76,6 +76,7 @@ export function BatchDraft({
         <ol className="batch-draft-list">
           {creation.items.map((item, index) => {
             const combination = combinationById(item.draft.combinationId);
+            const outputCount = combination.outputCount(item.draft.parameters, item.draft.prompt);
             const errors = [...new Set([...validateBatchDraft(item.draft), ...(issues[item.id] ?? [])])];
             const selected = creation.editing?.id === item.id;
             const parameterSummary = combination.fields
@@ -105,9 +106,7 @@ export function BatchDraft({
                   <div className="batch-item-meta">
                     <span>
                       {item.draft.requestCount} {b("requests")}
-                      {combination.outputCount(item.draft.parameters) > 1
-                        ? ` × ${combination.outputCount(item.draft.parameters)} ${t("imageCount")}`
-                        : ""}
+                      {outputCount > 1 ? ` × ${outputCount} ${t("imageCount")}` : ""}
                     </span>
                     {parameterSummary && <span>{parameterSummary}</span>}
                     {!!item.draft.references.length && (

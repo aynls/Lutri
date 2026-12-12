@@ -55,7 +55,7 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - `settings` 包含可选的 `systemPrompt`、`background`、`thinkingLevel`、`webSearch`、`imageSearch`、`safetyTolerance`（high、medium、low、none、off）。
 - `outputFormat` 可选 JPG、PNG、WEBP、SVG。透明背景未选格式时发送 PNG。SVG 和蒙版限 1K、2K 预设，SVG 不能配合搜索或蒙版。
 
-本页记录 Lutri 创作板块的图像请求。未接入专用超分、分层、分割、视频和 PDF 输入任务。
+本页记录 Lutri 创作板块的图像请求。未接入专用超分、稠密视觉感知、视频和 PDF 输入任务。
 
 ## 图层拆分
 
@@ -66,3 +66,13 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - Google（含 Batch）、Comfy 和 Runware 通过提示词要求按堆叠顺序返回补全后的背景、保持原位置和比例的透明前景。默认使用 high 思考强度。普通请求指定 PNG，Google Batch 不传输出 MIME。Google 和 Comfy 按图片响应顺序读取。Runware 主图为底层，其余图层读取 `outputs.layers[].url` 和 `zIndex`。
 - fal 使用 `POST https://queue.fal.run/google/nano-banana-3/layer-decomposition`。发送 `image_url`、`num_layers`、可选 `prompt` 及分辨率、比例、思考强度、种子、审核容忍度和内嵌结果设置。按 `layers[].url` 顺序读取。
 - 每组按一个创作结果交付。全画布图层采用归一化范围 `[0,0,1000,1000]`，复用现有图层导出，在指定目录下生成 `Lutri-<结果 ID>/composite.png` 和 `layers.psd`。OpenRouter 端点只声明单图输出，不提供此选项。
+
+## 对象分割
+
+[Google 对象分割](https://ai.google.dev/gemini-api/docs/image-generation#object-segmentation) · [fal 分割契约](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/segment&expand=openapi-3.0)
+
+开启 `object_segmentation` 后，图 1 是原图，提示词每个非空行描述一个目标。可开启 `marked_image`，图 2 必须是带有圈选、箭头等标注的副本，用于消除歧义。fal 编辑模式应选图 1 为底图。标注图仅作引导，不能同时使用编辑蒙版或图层拆分。
+
+- `placement` 可选 `original`（默认，保留原位和比例）和 `centered`（居中）。每个目标预期一张透明抠图，在创作结果中独立保存。模型返回的数量和边缘质量可能受输入影响。
+- fal 使用 `POST https://queue.fal.run/google/nano-banana-3/segment`，传 `image_url`、按行拆出的 `objects`（最多 10 项）、`placement`、可选 `marked_image_url`。可选项还有 `aspect_ratio`、`resolution`、`thinking_level`、`seed`、`sync_mode`、`safety_tolerance`。读取 `images[].url`。
+- Google（含 Batch）与 Comfy 使用透明背景和分对象指令，按行请求多张 PNG。Runware 和 OpenRouter 使用透明背景和单对象指令，Lutri 每个请求限一个目标。Runware 指定 PNG。OpenRouter 不发送未声明的格式参数。四个渠道均不发送 fal 的专用字段。
