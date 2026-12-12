@@ -139,7 +139,7 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 
 `generate` 和 `submit_batch` 必须提供 `requestId`。响应丢失时，使用相同标识和相同参数重试，服务返回原批次并标记 `reused: true`。同一标识搭配不同参数返回 `REQUEST_ID_CONFLICT`。查询批次记录存在期间，这个标识不会创建第二批任务；有意重新生成须使用新标识。幂等标识不代表供应商支持原生幂等。
 
-普通结果同时返回 `structuredContent` 和文本 JSON，格式为 `{ "ok": true, "data": { ... } }`。工具执行错误设置 `isError: true`，并返回 `{ "ok": false, "error": { "code": "...", "message": "...", "details": [], "retryable": false } }`；`details` 可省略，具体类型依错误而定。
+每个工具在 `tools/list` 的 `outputSchema` 中声明各自的结果字段。普通结果同时返回 `structuredContent` 和文本 JSON，格式为 `{ "ok": true, "data": { ... } }`。工具执行错误设置 `isError: true`，并返回 `{ "ok": false, "error": { "code": "...", "message": "...", "details": [], "retryable": false } }`，`details` 可省略，具体类型依错误而定。
 
 | 错误码                                                      | 后续处理                                                   |
 | ----------------------------------------------------------- | ---------------------------------------------------------- |

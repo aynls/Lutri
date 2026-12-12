@@ -3,7 +3,7 @@ import { combinations } from "../../models";
 import { initialDraft, referenceLimit, regionLimit } from "../../models/shared";
 import type { ModelCombination } from "../../models/types";
 import { native } from "../native";
-import { identifier, McpError, pagination, success, tool } from "./contracts";
+import { identifier, McpError, pageFields, pagination, success, tool } from "./contracts";
 import { creationMode, executionMode, modelById, parametersSchema } from "./creation";
 
 const documents = import.meta.glob<string>("/doc/model/**/*.md", { query: "?raw", import: "default" });
@@ -68,6 +68,10 @@ export const modelTools = [
       configuredOnly: z.boolean().optional().describe("Show only providers with saved credentials. Defaults to true."),
       ...pagination,
     }),
+    z.object({
+      models: z.array(z.object({ model: z.string(), name: z.string(), providers: z.record(z.string(), z.string()) })),
+      ...pageFields,
+    }),
     async ({
       query,
       provider,
@@ -130,6 +134,32 @@ export const modelTools = [
         .boolean()
         .optional()
         .describe("Include the combination's Markdown document. Defaults to false."),
+    }),
+    z.object({
+      combinationId: z.string(),
+      model: z.string(),
+      provider: z.string(),
+      capabilities: z.object({
+        creationModes: z.array(creationMode),
+        creationControl: z.enum(["prompt", "native", "context", "style"]).optional(),
+        batch: z.boolean(),
+        maxReferences: z.number(),
+        maxReferencesByMode: z.record(z.string(), z.number()).optional(),
+        mask: z
+          .object({
+            editArea: z.string(),
+            bindTo: z.string(),
+            maxReferences: z.number(),
+            size: z.string(),
+            aspectRatioTolerance: z.number().optional(),
+          })
+          .nullable(),
+        regions: z.object({ max: z.number(), control: z.string(), targetReferenceId: z.boolean() }).nullable(),
+        promptLimit: z.object({ min: z.number().optional(), max: z.number() }).optional(),
+        layerDecomposition: z.boolean(),
+      }),
+      parametersSchema: z.looseObject({}),
+      documentation: z.object({ name: z.string(), content: z.string() }).optional(),
     }),
     async ({ combinationId, mode, includeDocumentation }) => {
       const combination = modelById(combinationId);

@@ -5,8 +5,8 @@ import { cancelBatch, execute, isTaskScheduled } from "../generation";
 import { POLL_INTERVAL_MS } from "../../providers/polling";
 import { getState, subscribeApplication } from "../store";
 import { assetExists, native } from "../native";
-import { identifier, McpError, pagination, success, tool } from "./contracts";
-import { executionMode } from "./creation";
+import { identifier, McpError, pageFields, pagination, success, tool } from "./contracts";
+import { creationSchema, executionMode } from "./creation";
 import { isPreparing, waitForPreparation } from "./submissions";
 import { combinationById } from "../../models";
 
@@ -23,6 +23,67 @@ const statuses = z.enum([
   "cancelled",
   "failed",
 ]);
+
+const identityFields = {
+  taskId: z.string(),
+  batchId: z.string(),
+  status: statuses,
+  busy: z.boolean(),
+  mode: executionMode,
+  origin: z.enum(["manual", "mcp"]).optional(),
+  requestId: z.string().optional(),
+  combinationId: z.string(),
+  itemId: z.string().optional(),
+  itemIndex: z.number().optional(),
+  requestIndex: z.number().optional(),
+};
+const taskResult = z.object({
+  index: z.number(),
+  status: z.enum(["pending", "downloading", "saved", "failed"]),
+  assetId: z.string().optional(),
+  available: z.boolean(),
+  mediaType: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  path: z.string().optional(),
+  error: z.string().optional(),
+  exportError: z.string().optional(),
+  layerDelivery: z
+    .object({
+      status: z.string(),
+      compositePath: z.string().optional(),
+      psdPath: z.string().optional(),
+      error: z.string().optional(),
+    })
+    .optional(),
+});
+const counts = z.record(z.string(), z.number());
+const batchFields = {
+  batchId: z.string(),
+  mode: executionMode,
+  busy: z.boolean(),
+  canRefresh: z.boolean(),
+  preparing: z.boolean().optional(),
+  taskCounts: counts,
+  cloudGroupCounts: counts.optional(),
+  groups: z
+    .array(
+      z.object({
+        groupId: z.string(),
+        provider: z.string(),
+        model: z.string(),
+        status: z.string(),
+        requestCount: z.number(),
+        lastCheckedAt: z.number().optional(),
+        statusCheckError: z.string().optional(),
+        error: z.string().optional(),
+        processed: z.number().optional(),
+        failed: z.number().optional(),
+      }),
+    )
+    .optional(),
+};
+const acceptedFields = { accepted: z.boolean(), reason: z.string().optional() };
 
 const waitMs = z
   .number()
@@ -109,7 +170,7 @@ function taskIdentity(task: GenerationTask, batch: GenerationBatch | undefined) 
     itemId: clientItemId(task, batch),
     itemIndex: task.itemIndex,
     requestIndex: task.requestIndex,
-  };
+  } as const;
 }
 
 function taskSummary(task: GenerationTask, batch: GenerationBatch | undefined) {
@@ -136,7 +197,7 @@ function batchProgress(batch: GenerationBatch, includeGroups: boolean) {
     batchId: batch.id,
     busy,
     canRefresh: !busy && canRefreshCloudBatch(batch, tasks),
-    mode: batch.cloud ? "batch" : "regular",
+    mode: batch.cloud ? ("batch" as const) : ("regular" as const),
     taskCounts: countByStatus(tasks),
     cloudGroupCounts: groups ? countByStatus(groups) : undefined,
     groups: includeGroups
@@ -198,6 +259,17 @@ export const taskTools = [
       orderBy: z.enum(["createdAt", "updatedAt"]).optional(),
       ...pagination,
     }),
+    z.object({
+      tasks: z.array(
+        z.object({
+          ...identityFields,
+          updatedAt: z.number(),
+          prompt: z.string(),
+          assetIds: z.array(z.string()).optional(),
+        }),
+      ),
+      ...pageFields,
+    }),
     async (input) => {
       const batches = new Map(getState().batches.map((batch) => [batch.id, batch]));
       const tasks = getState()
@@ -240,6 +312,15 @@ export const taskTools = [
       taskId: identifier,
       waitMs,
       includeCreation: z.boolean().optional().describe("Include the creation and output settings for this request."),
+    }),
+    z.object({
+      ...identityFields,
+      canResume: z.boolean(),
+      pollAfterMs: z.number().nullable(),
+      error: z.string().optional(),
+      results: z.array(taskResult).optional(),
+      creation: creationSchema.optional(),
+      outputs: z.object({ autoSave: z.boolean(), destination: z.string().optional() }).optional(),
     }),
     async ({ taskId, includeCreation, waitMs }) => {
       const initial = requireTask(taskId);
@@ -289,10 +370,18 @@ export const taskTools = [
     "get_batch",
     "Read local progress. Use refresh_batch for cloud updates and list_tasks with batchId to find results.",
     batchQuery,
+    z.object(batchFields),
     async ({ batchId, includeGroups = false, waitMs }) => {
       if (isPreparing(batchId)) {
         if (!(await waitForPreparation(batchId, waitMs)))
-          return success({ batchId, mode: "batch", preparing: true, busy: true, canRefresh: false, taskCounts: {} });
+          return success({
+            batchId,
+            mode: "batch" as const,
+            preparing: true,
+            busy: true,
+            canRefresh: false,
+            taskCounts: {},
+          });
         return success(batchProgress(requireBatch(batchId), includeGroups));
       }
       const batch = requireBatch(batchId);
@@ -305,6 +394,7 @@ export const taskTools = [
     "refresh_batch",
     "Refresh a cloud batch once and save available results. Never resubmits. Set waitMs to wait for this operation, or use get_batch later.",
     batchQuery,
+    z.object({ ...batchFields, ...acceptedFields }),
     async ({ batchId, includeGroups = false, waitMs }) => {
       const batch = requireBatch(batchId);
       if (!batch.cloud) throw new McpError("NOT_CLOUD_BATCH", "Regular tasks update automatically. Use get_batch.");
@@ -323,6 +413,7 @@ export const taskTools = [
     "resume_task",
     "Resume retrieval or download for the existing task. For a cloud task, refresh its batch once and fetch available results. Returns whether retrieval was scheduled.",
     z.strictObject({ taskId: identifier }),
+    z.object({ taskId: z.string(), batchId: z.string().optional(), ...acceptedFields }),
     async ({ taskId }) => {
       const task = requireTask(taskId);
       const receipt = { taskId, batchId: task.cloudGroupId ? task.batchId : undefined };
@@ -345,6 +436,13 @@ export const taskTools = [
     "cancel_batch",
     "For regular creation, cancel only requests still queued; submitted requests continue. For a cloud batch, request provider cancellation. Returns BATCH_BUSY when a cloud operation is in progress; query get_batch before retrying.",
     z.strictObject({ batchId: identifier }),
+    z.object({
+      batchId: z.string(),
+      scope: z.string(),
+      cancelled: z.number().optional(),
+      cancellingGroups: z.number().optional(),
+      cancelledGroups: z.number().optional(),
+    }),
     async ({ batchId }) => {
       const batch = requireBatch(batchId);
       if (batch.cloud) {

@@ -15,14 +15,14 @@ export class McpError extends Error {
   }
 }
 
-export interface ToolResult {
+export interface ToolResult<T = Record<string, unknown>> {
   content: ({ type: "text"; text: string } | { type: "image"; mimeType: string; data: string })[];
-  structuredContent: Record<string, unknown>;
+  structuredContent: T;
   isError?: boolean;
 }
 
-export function success(data: Record<string, unknown>): ToolResult {
-  const structuredContent = { ok: true, data };
+export function success<T extends Record<string, unknown>>(data: T): ToolResult<{ ok: true; data: T }> {
+  const structuredContent = { ok: true as const, data };
   return { structuredContent, content: [{ type: "text", text: JSON.stringify(structuredContent) }] };
 }
 
@@ -46,36 +46,32 @@ export function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<
   return parsed.data;
 }
 
-const outputSchema = {
-  type: "object",
-  properties: {
-    ok: { type: "boolean" },
-    data: { type: "object", additionalProperties: true },
-    error: {
-      type: "object",
-      properties: {
-        code: { type: "string" },
-        message: { type: "string" },
-        details: {},
-        retryable: { type: "boolean" },
-      },
-      required: ["code", "message", "retryable"],
-      additionalProperties: false,
-    },
-  },
-  required: ["ok"],
-  additionalProperties: false,
-  oneOf: [
-    { properties: { ok: { const: true } }, required: ["data"] },
-    { properties: { ok: { const: false } }, required: ["error"] },
-  ],
-};
+export const pageFields = { total: z.number(), nextOffset: z.number().nullable() };
+export const dimensions = { width: z.number(), height: z.number() };
+const errorSchema = z.strictObject({
+  code: z.string(),
+  message: z.string(),
+  details: z.unknown().optional(),
+  retryable: z.boolean(),
+});
 
-export function tool<S extends z.ZodType>(
+function outputSchema(data: z.ZodType) {
+  const envelope = z.strictObject({ ok: z.boolean(), data: data.optional(), error: errorSchema.optional() });
+  return {
+    ...z.toJSONSchema(envelope),
+    oneOf: [
+      { properties: { ok: { const: true }, error: false }, required: ["data"] },
+      { properties: { ok: { const: false }, data: false }, required: ["error"] },
+    ],
+  };
+}
+
+export function tool<S extends z.ZodType, D extends z.ZodType>(
   name: string,
   description: string,
   schema: S,
-  handler: (input: z.output<S>) => Promise<ToolResult>,
+  data: D,
+  handler: (input: z.output<S>) => Promise<ToolResult<{ ok: true; data: z.input<D> }>>,
   behavior: { readOnly?: boolean; idempotent?: boolean; external?: boolean; destructive?: boolean } = {},
 ) {
   return {
@@ -83,7 +79,7 @@ export function tool<S extends z.ZodType>(
       name,
       description,
       inputSchema: z.toJSONSchema(schema, { io: "input" }),
-      outputSchema,
+      outputSchema: outputSchema(data),
       annotations: {
         readOnlyHint: behavior.readOnly ?? false,
         destructiveHint: behavior.destructive ?? false,

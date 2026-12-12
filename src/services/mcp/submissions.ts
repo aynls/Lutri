@@ -4,11 +4,12 @@ import { submitCloudBatch, BatchBusyError, BatchValidationError } from "../../ba
 import { batchRequestLimit } from "../../batch/capabilities";
 import { submitBatch } from "../generation";
 import { getState } from "../store";
-import { identifier, McpError, success, tool } from "./contracts";
+import { dimensions, identifier, McpError, success, tool } from "./contracts";
 import {
   batchChecks,
   checkedOutput,
   checkCreation,
+  creationMode,
   creationSchema,
   executionMode,
   outputFields,
@@ -43,11 +44,9 @@ export async function waitForPreparation(batchId: string, waitMs = 0) {
   return !operation || !!(await beforeDeadline(operation, waitMs));
 }
 
-async function receipt(submission: Submission, reused: boolean, taskCount?: number) {
-  const { operation, batchId } = submission;
-  if (taskCount === undefined) return submissionReceipt(await operation, reused);
+async function cloudReceipt({ operation, batchId, reused }: Submission & { reused: boolean }, taskCount: number) {
   const batch = isPreparing(batchId) ? undefined : await beforeDeadline(operation, 10_000);
-  if (batch) return submissionReceipt(batch, reused);
+  if (batch) return success({ batchId: batch.id, taskCount: batch.taskIds.length, reused });
 
   // A slow local preparation has no durable batch yet. Keep its failure queryable after replying.
   if (!preparations.has(batchId)) {
@@ -58,14 +57,6 @@ async function receipt(submission: Submission, reused: boolean, taskCount?: numb
     );
   }
   return success({ batchId, taskCount, reused, preparing: true });
-}
-
-function submissionReceipt(batch: GenerationBatch, reused: boolean) {
-  return success({
-    batchId: batch.id,
-    reused,
-    ...(batch.cloud ? { taskCount: batch.taskIds.length } : { taskIds: batch.taskIds }),
-  });
 }
 
 function canonical(value: unknown): string {
@@ -81,7 +72,7 @@ function canonical(value: unknown): string {
 
 async function submitOnce(
   name: string,
-  input: { requestId: string; items?: { requestCount?: number }[] },
+  input: { requestId: string },
   submit: (request: NonNullable<GenerationBatch["mcpRequest"]>, batchId: string) => Promise<GenerationBatch>,
 ) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical({ name, input })));
@@ -96,16 +87,13 @@ async function submitOnce(
       "This requestId already identifies a different creation request. Use a new ID for intentional new work.",
       existing ? { batchId: existing.id } : undefined,
     );
-  if (existing) return submissionReceipt(existing, true);
-  const taskCount = input.items?.reduce((sum, item) => sum + (item.requestCount ?? 1), 0);
-  if (active) return receipt(active, true, taskCount);
-  if (taskCount !== undefined && taskCount > batchRequestLimit)
-    throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
+  if (existing) return { fingerprint, batchId: existing.id, operation: Promise.resolve(existing), reused: true };
+  if (active) return { ...active, reused: true };
   const batchId = crypto.randomUUID();
   const operation = submit({ id, fingerprint }, batchId).finally(() => pending.delete(id));
   const submission = { fingerprint, batchId, operation };
   pending.set(id, submission);
-  return receipt(submission, false, taskCount);
+  return { ...submission, reused: false };
 }
 
 const requestId = identifier
@@ -150,6 +138,40 @@ export const submissionTools = [
         .optional()
         .describe("Set false for a quick check without decoding images or compiling the request."),
     }),
+    z.object({
+      valid: z.boolean(),
+      issues: z
+        .array(
+          z.object({
+            code: z.string(),
+            path: z.string(),
+            message: z.string(),
+            assetIds: z.array(z.string()).optional(),
+            allowed: z.array(z.union([z.string(), z.number()])).optional(),
+            maximum: z.number().optional(),
+            actual: z.number().optional(),
+          }),
+        )
+        .optional(),
+      execution: z
+        .object({
+          provider: z.string(),
+          mode: executionMode,
+          creationMode: creationMode.optional(),
+          editTargetId: z.string().optional(),
+          orderedReferences: z.array(z.string()),
+          maxReferences: z.number(),
+          maskTarget: z.string().optional(),
+          requestCount: z.number(),
+          expectedImages: z.number(),
+          autoSave: z.boolean(),
+          destination: z.string().optional(),
+          layerOutputDirectory: z.string().optional(),
+          imageDimensions: z.array(z.object(dimensions)).optional(),
+          compiledPrompt: z.string().optional(),
+        })
+        .optional(),
+    }),
     async (input) => {
       const mode = input.mode ?? "regular";
       const { draft, issues } = await checkCreation(input.creation, mode);
@@ -177,20 +199,28 @@ export const submissionTools = [
     "generate",
     "Submit regular creation independently of the user's current draft. Returns durable batch/task IDs without waiting for generation. Each requestCount starts a separate provider request; model image-count parameters control outputs per request. Retry lost responses with the same requestId and identical input.",
     z.strictObject({ requestId, creation: creationSchema, ...outputFields }),
-    async (input) =>
-      submitOnce("generate", input, async (request) => {
+    z.object({ batchId: z.string(), reused: z.boolean(), taskIds: z.array(z.string()) }),
+    async (input) => {
+      const { operation, reused } = await submitOnce("generate", input, async (request) => {
         const draft = await requireCreation(input.creation, "regular");
         const output = await checkedOutput("regular", input);
         return submitBatch(draft, "mcp", output, request);
-      }),
+      });
+      const batch = await operation;
+      return success({ batchId: batch.id, taskIds: batch.taskIds, reused });
+    },
     { idempotent: true, external: true },
   ),
   tool(
     "submit_batch",
     "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. If preparing, wait with get_batch before refreshing. Use refresh_batch for cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
     z.strictObject({ requestId, items: batchItems, ...outputFields }),
-    async (input) =>
-      submitOnce("submit_batch", input, async (request, batchId) => {
+    z.object({ batchId: z.string(), reused: z.boolean(), taskCount: z.number(), preparing: z.boolean().optional() }),
+    async (input) => {
+      const taskCount = input.items.reduce((sum, item) => sum + (item.requestCount ?? 1), 0);
+      if (taskCount > batchRequestLimit)
+        throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
+      const submission = await submitOnce("submit_batch", input, async (request, batchId) => {
         const items = [];
         const checks = batchChecks();
         let lastYield = performance.now();
@@ -230,7 +260,9 @@ export const submissionTools = [
           }
           throw error;
         }
-      }),
+      });
+      return cloudReceipt(submission, taskCount);
+    },
     { idempotent: true, external: true },
   ),
 ];
