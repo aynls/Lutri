@@ -182,7 +182,7 @@ export async function submitCloudBatch(options?: {
     };
     const tasks: GenerationTask[] = [];
     const sizes = new Map<string, number>();
-    for (const item of items) {
+    for (const [itemIndex, item] of items.entries()) {
       try {
         const combination = combinationById(item.draft.combinationId);
         const prepared = await prepareGenerationInputs(item.draft, combination);
@@ -235,11 +235,13 @@ export async function submitCloudBatch(options?: {
           group.taskIds.push(...ids);
           sizes.set(group.id, (sizes.get(group.id) ?? 0) + count * bytes);
           tasks.push(
-            ...ids.map((id): GenerationTask => ({
+            ...ids.map((id, index): GenerationTask => ({
               id,
               batchId: batch.id,
               cloudGroupId: group.id,
               draftItemId: item.id,
+              itemIndex,
+              requestIndex: item.draft.requestCount - remaining + index,
               createdAt: now,
               updatedAt: now,
               draft: {

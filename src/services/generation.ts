@@ -110,9 +110,10 @@ async function createBatch(
   });
   const now = Date.now();
   const batch: GenerationBatch = { id: crypto.randomUUID(), createdAt: now, origin, taskIds: [], mcpRequest };
-  const tasks: GenerationTask[] = Array.from({ length: draft.requestCount }, () => ({
+  const tasks: GenerationTask[] = Array.from({ length: draft.requestCount }, (_, requestIndex) => ({
     id: crypto.randomUUID(),
     batchId: batch.id,
+    requestIndex,
     createdAt: now,
     updatedAt: now,
     draft: structuredClone(draft),

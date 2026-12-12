@@ -48,12 +48,29 @@ function resumable(task: GenerationTask) {
   );
 }
 
-function taskSummary(task: GenerationTask) {
-  const assetIds = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
+function clientItemId(task: GenerationTask, batch: GenerationBatch | undefined) {
+  return task.itemIndex === undefined ? undefined : batch?.cloud?.items[task.itemIndex]?.clientItemId;
+}
+
+function taskIdentity(task: GenerationTask, batch: GenerationBatch | undefined) {
   return {
     taskId: task.id,
     batchId: task.batchId,
     status: task.status,
+    mode: task.cloudGroupId ? "batch" : "regular",
+    origin: batch?.origin,
+    requestId: batch?.mcpRequest?.id,
+    combinationId: task.draft.combinationId,
+    itemId: clientItemId(task, batch),
+    itemIndex: task.itemIndex,
+    requestIndex: task.requestIndex,
+  };
+}
+
+function taskSummary(task: GenerationTask, batch: GenerationBatch | undefined) {
+  const assetIds = task.results.flatMap((result) => (result.assetId ? [result.assetId] : []));
+  return {
+    ...taskIdentity(task, batch),
     updatedAt: task.updatedAt,
     prompt: Array.from(task.draft.prompt).slice(0, 160).join(""),
     ...(assetIds.length ? { assetIds } : {}),
@@ -108,6 +125,9 @@ export const taskTools = [
     "Find creation tasks, including the last task after reconnecting. Defaults: all origins, newest submitted first, limit 20. For latest successful results use status=completed, orderBy=updatedAt, limit=1; use origin=mcp to exclude manual creation.",
     z.strictObject({
       batchId: identifier.optional(),
+      itemId: identifier
+        .optional()
+        .describe("Caller-supplied cloud batch item ID. Combine with batchId to scope the search."),
       requestId: identifier.optional(),
       origin: z.enum(["manual", "mcp"]).optional(),
       mode: executionMode.optional(),
@@ -129,6 +149,7 @@ export const taskTools = [
           return (
             !task.historyDeletedAt &&
             (!input.batchId || task.batchId === input.batchId) &&
+            (!input.itemId || clientItemId(task, batch) === input.itemId) &&
             (!input.requestId || batch?.mcpRequest?.id === input.requestId) &&
             (!input.origin || batch?.origin === input.origin) &&
             (!input.status || task.status === input.status) &&
@@ -140,12 +161,15 @@ export const taskTools = [
           (a, b) =>
             b[input.orderBy ?? "createdAt"] - a[input.orderBy ?? "createdAt"] ||
             b.createdAt - a.createdAt ||
+            b.batchId.localeCompare(a.batchId) ||
+            (a.itemIndex ?? 0) - (b.itemIndex ?? 0) ||
+            (a.requestIndex ?? 0) - (b.requestIndex ?? 0) ||
             b.id.localeCompare(a.id),
         );
       const offset = input.offset ?? 0,
         limit = input.limit ?? 20;
       return success({
-        tasks: tasks.slice(offset, offset + limit).map(taskSummary),
+        tasks: tasks.slice(offset, offset + limit).map((task) => taskSummary(task, batches.get(task.batchId))),
         total: tasks.length,
         nextOffset: offset + limit < tasks.length ? offset + limit : null,
       });
@@ -183,8 +207,10 @@ export const taskTools = [
         }),
       );
       return success({
-        taskId,
-        status: task.status,
+        ...taskIdentity(
+          task,
+          getState().batches.find((batch) => batch.id === task.batchId),
+        ),
         error: task.error,
         canResume: resumable(task),
         ...(results.length ? { results } : {}),

@@ -64,6 +64,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 
 `requestCount` 表示独立供应商请求的次数；`n`、`num_images` 等模型参数表示每次请求生成的图片数，两者不自动转换。普通创作的次数上限来自应用设置；MCP 云端批处理总计不超过 50,000 次请求。
 
+`submit_batch.items` 的每个条目可在 `combinationId` 同级提供批内唯一的 `itemId`。`list_tasks` 和 `get_task` 返回该标识、原始条目位置 `itemIndex` 和条目内请求序号 `requestIndex`。普通创作也返回 `requestIndex`。单次请求内各张图片的序号见 `get_task.results[].index`。所有位置从 0 开始，查询排序、分页和云端分组不会改变它们。可按 `batchId` 和 `itemId` 联合筛选任务。
+
 调用 `get_model` 时传入 `combinationId`。`mode` 默认为 `regular`，传入 `batch` 时，返回的 schema 省略批处理禁用的参数。`data.parametersSchema` 描述 `creation.parameters` 的字段、类型、取值范围和 Lutri 已配置的默认值。提交请求时，`parameters` 中提供的字段覆盖模型默认值。调用 `validate_creation` 检查具体请求的字段依赖和输入约束。
 
 `includeDocumentation` 默认为 `false`。传入 `true` 时，如果组合绑定的文档可用，响应会附带 `data.documentation`。其中 `name` 是文档路径，`content` 是 Markdown 正文。

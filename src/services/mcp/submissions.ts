@@ -67,6 +67,29 @@ const requestId = identifier
     "Caller-generated unique ID. Reuse the same ID and identical input after a lost response; a new ID starts new paid work. Persisted with the batch.",
   );
 
+const batchItems = z
+  .array(
+    creationSchema.extend({
+      itemId: identifier
+        .regex(/\S/)
+        .optional()
+        .describe(
+          "Unique within this batch. Returned with each task alongside the zero-based itemIndex and requestIndex.",
+        ),
+    }),
+  )
+  .min(1)
+  .max(batchRequestLimit)
+  .superRefine((items, context) => {
+    const seen = new Set<string>();
+    for (const [index, { itemId }] of items.entries()) {
+      if (!itemId) continue;
+      if (seen.has(itemId))
+        context.addIssue({ code: "custom", path: [index, "itemId"], message: "Duplicate itemId in batch." });
+      seen.add(itemId);
+    }
+  });
+
 export const submissionTools = [
   tool(
     "validate_creation",
@@ -116,14 +139,18 @@ export const submissionTools = [
   tool(
     "submit_batch",
     "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. Use resume_task to refresh the cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
-    z.strictObject({ requestId, items: z.array(creationSchema).min(1).max(batchRequestLimit), ...outputFields }),
+    z.strictObject({ requestId, items: batchItems, ...outputFields }),
     async (input) =>
       submitOnce("submit_batch", input, async (request) => {
         if (input.items.reduce((sum, item) => sum + (item.requestCount ?? 1), 0) > batchRequestLimit)
           throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
         const items = [];
         for (const item of input.items)
-          items.push({ id: crypto.randomUUID(), draft: await requireCreation(item, "batch") });
+          items.push({
+            id: crypto.randomUUID(),
+            clientItemId: item.itemId,
+            draft: await requireCreation(item, "batch"),
+          });
         const output = await checkedOutput("batch", input);
         return submitCloudBatch({ items, output, mcpRequest: request });
       }),

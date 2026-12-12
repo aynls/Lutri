@@ -162,6 +162,8 @@ export interface GenerationTask {
   historyDeletedAt?: number;
   cloudGroupId?: string;
   draftItemId?: string;
+  itemIndex?: number;
+  requestIndex?: number;
 }
 
 export interface GenerationBatch {
@@ -176,6 +178,7 @@ export interface GenerationBatch {
 export type CreationMode = "regular" | "batch";
 export interface BatchDraftItem {
   id: string;
+  clientItemId?: string;
   draft: GenerationDraft;
 }
 export interface CreationWorkspace {
