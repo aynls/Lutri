@@ -16,7 +16,49 @@ import {
   requireCreation,
 } from "./creation";
 
-const pending = new Map<string, { fingerprint: string; operation: Promise<GenerationBatch> }>();
+interface Submission {
+  fingerprint: string;
+  batchId: string;
+  operation: Promise<GenerationBatch>;
+}
+const pending = new Map<string, Submission>();
+const preparations = new Map<string, Promise<GenerationBatch>>();
+
+export const isPreparing = (batchId: string) => preparations.has(batchId);
+
+async function beforeDeadline(operation: Promise<GenerationBatch>, waitMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), waitMs);
+  });
+  try {
+    return await Promise.race([operation, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function waitForPreparation(batchId: string, waitMs = 0) {
+  const operation = preparations.get(batchId);
+  return !operation || !!(await beforeDeadline(operation, waitMs));
+}
+
+async function receipt(submission: Submission, reused: boolean, taskCount?: number) {
+  const { operation, batchId } = submission;
+  if (taskCount === undefined) return submissionReceipt(await operation, reused);
+  const batch = isPreparing(batchId) ? undefined : await beforeDeadline(operation, 10_000);
+  if (batch) return submissionReceipt(batch, reused);
+
+  // A slow local preparation has no durable batch yet. Keep its failure queryable after replying.
+  if (!preparations.has(batchId)) {
+    preparations.set(batchId, operation);
+    void operation.then(
+      () => preparations.delete(batchId),
+      () => setTimeout(() => preparations.delete(batchId), 60 * 60 * 1000),
+    );
+  }
+  return success({ batchId, taskCount, reused, preparing: true });
+}
 
 function submissionReceipt(batch: GenerationBatch, reused: boolean) {
   return success({
@@ -39,8 +81,8 @@ function canonical(value: unknown): string {
 
 async function submitOnce(
   name: string,
-  input: { requestId: string },
-  submit: (request: NonNullable<GenerationBatch["mcpRequest"]>) => Promise<GenerationBatch>,
+  input: { requestId: string; items?: { requestCount?: number }[] },
+  submit: (request: NonNullable<GenerationBatch["mcpRequest"]>, batchId: string) => Promise<GenerationBatch>,
 ) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical({ name, input })));
   const fingerprint = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -55,15 +97,15 @@ async function submitOnce(
       existing ? { batchId: existing.id } : undefined,
     );
   if (existing) return submissionReceipt(existing, true);
-  if (active) return submissionReceipt(await active.operation, true);
-
-  const operation = submit({ id, fingerprint });
-  pending.set(id, { fingerprint, operation });
-  try {
-    return submissionReceipt(await operation, false);
-  } finally {
-    pending.delete(id);
-  }
+  const taskCount = input.items?.reduce((sum, item) => sum + (item.requestCount ?? 1), 0);
+  if (active) return receipt(active, true, taskCount);
+  if (taskCount !== undefined && taskCount > batchRequestLimit)
+    throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
+  const batchId = crypto.randomUUID();
+  const operation = submit({ id, fingerprint }, batchId).finally(() => pending.delete(id));
+  const submission = { fingerprint, batchId, operation };
+  pending.set(id, submission);
+  return receipt(submission, false, taskCount);
 }
 
 const requestId = identifier
@@ -145,23 +187,28 @@ export const submissionTools = [
   ),
   tool(
     "submit_batch",
-    "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. Use refresh_batch for cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
+    "Submit up to 50,000 cloud requests independently of the user's batch draft. Returns a batch ID and task count. If preparing, wait with get_batch before refreshing. Use refresh_batch for cloud status, get_batch for saved progress, and list_tasks for task IDs. Retry lost responses with the same requestId and identical input.",
     z.strictObject({ requestId, items: batchItems, ...outputFields }),
     async (input) =>
-      submitOnce("submit_batch", input, async (request) => {
-        if (input.items.reduce((sum, item) => sum + (item.requestCount ?? 1), 0) > batchRequestLimit)
-          throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
+      submitOnce("submit_batch", input, async (request, batchId) => {
         const items = [];
         const checks = batchChecks();
-        for (const [index, item] of input.items.entries())
+        let lastYield = performance.now();
+        for (const [index, item] of input.items.entries()) {
+          // Cached checks can otherwise keep the WebView's microtask queue busy for the entire batch.
+          if (performance.now() - lastYield > 50) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            lastYield = performance.now();
+          }
           items.push({
             id: crypto.randomUUID(),
             clientItemId: item.itemId,
             draft: await requireCreation(item, "batch", `items.${index}`, checks),
           });
+        }
         const output = await checkedOutput("batch", input);
         try {
-          return await submitCloudBatch({ checkedItems: items, output, mcpRequest: request });
+          return await submitCloudBatch({ batchId, checkedItems: items, output, mcpRequest: request });
         } catch (error) {
           if (error instanceof BatchBusyError)
             throw new McpError(

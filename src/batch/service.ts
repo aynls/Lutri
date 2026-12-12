@@ -158,6 +158,7 @@ async function validateWorkspaceItems(items: BatchDraftItem[], directory?: strin
 
 /** MCP supplies its own checked drafts. Both paths prepare all files before any upload. */
 export async function submitCloudBatch(options?: {
+  batchId: string;
   checkedItems: BatchDraftItem[];
   output: OutputOptions;
   mcpRequest: NonNullable<GenerationBatch["mcpRequest"]>;
@@ -176,7 +177,7 @@ export async function submitCloudBatch(options?: {
     if (!options) await validateWorkspaceItems(items, output.directory);
     const now = Date.now();
     const batch: GenerationBatch = {
-      id: crypto.randomUUID(),
+      id: options?.batchId ?? crypto.randomUUID(),
       createdAt: now,
       origin: options ? "mcp" : "manual",
       mcpRequest: options?.mcpRequest,

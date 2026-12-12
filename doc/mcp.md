@@ -23,7 +23,7 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 | `get_model`         | 返回单个组合的参数 schema。传入 `includeDocumentation: true` 可附带该组合绑定的一份文档。                    |
 | `validate_creation` | 检查创作参数、素材是否存在、供应商密钥是否已配置及输出目录，不向供应商提交请求。                             |
 | `generate`          | 提交普通创作，返回批次与任务 ID，不等待生图完成。                                                            |
-| `submit_batch`      | 提交供应商原生云端批处理，本地准备完成后返回批次 ID 和任务数。上传和提交在后台执行。                         |
+| `submit_batch`      | 提交供应商原生云端批处理，返回批次 ID 和任务数。准备较慢时提前返回，上传和提交在后台执行。                  |
 | `list_tasks`        | 分页查询任务，可按来源、创作模式、状态、是否已有结果、批次 ID 和调用标识筛选。                               |
 | `get_task`          | 查询任务状态和结果，支持通过 `includeCreation` 读取单次创作的参数。                                           |
 | `get_batch`         | 读取本地记录的任务和云端分组状态，支持通过 `includeGroups` 查看分组详情。                                    |
@@ -51,6 +51,8 @@ Lutri 的本机 MCP 服务提供创作、图库资产检索和任务结果访问
 `validate_creation` 通过时返回 `valid: true` 和 `execution`，包括供应商、请求次数、预计图片总数、参考图实际顺序、蒙版目标和另存设置。默认在本地准备图片副本并编译请求，返回与 `orderedReferences` 同序的 `imageDimensions` 和脱敏的 `compiledPrompt` 摘要。传入 `prepare: false` 跳过图片解码和编译。预检不创建任务，不联网验证凭据或下载远程参数素材。图片数量按模型规则估计，最终以任务结果为准。
 
 `get_task` 和 `get_batch` 支持 `waitMs`（0–30000，默认 0）。传入 30000 时最多等待 30 秒，本轮本地处理结束后提前返回。等待到期返回当前状态，不取消任务，也不发起云端查询。云端任务只等待所属批次当前的本地操作。恢复下载时，已记录的 `status` 可能暂时保留上一次失败状态，按 `busy` 和 `pollAfterMs` 判断是否仍在处理。
+
+`submit_batch` 本地准备超过 10 秒时先返回 `preparing: true`，用 `get_batch` 和返回的 `batchId` 等待。此时尚未持久化，准备完成前不能刷新或取消。若准备失败，`get_batch` 返回错误，保留到应用退出或失败后一小时。若应用在准备中退出，用原 `requestId` 和相同参数重新调用 `submit_batch`。准备成功并持久化后才开始上传。
 
 `get_batch` 的 `busy` 表示当前有本地操作，`taskCounts` 按状态统计仍可查询的任务，`cloudGroupCounts` 统计云端分组。计数为零的状态会省略。传入 `includeGroups: true` 可查看每个云端分组的状态和错误。
 

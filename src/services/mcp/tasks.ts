@@ -7,6 +7,7 @@ import { getState, subscribeApplication } from "../store";
 import { assetExists, native } from "../native";
 import { identifier, McpError, pagination, success, tool } from "./contracts";
 import { executionMode } from "./creation";
+import { isPreparing, waitForPreparation } from "./submissions";
 import { combinationById } from "../../models";
 
 const statuses = z.enum([
@@ -71,6 +72,8 @@ function requireTask(id: string) {
 
 function requireBatch(id: string) {
   const batch = getState().batches.find((entry) => entry.id === id);
+  if (!batch && isPreparing(id))
+    throw new McpError("BATCH_BUSY", "Check the local preparation with get_batch.", { batchId: id }, true);
   if (!batch) throw new McpError("BATCH_NOT_FOUND", `Batch not found: ${id}`);
   return batch;
 }
@@ -287,6 +290,11 @@ export const taskTools = [
     "Read local progress. Use refresh_batch for cloud updates and list_tasks with batchId to find results.",
     batchQuery,
     async ({ batchId, includeGroups = false, waitMs }) => {
+      if (isPreparing(batchId)) {
+        if (!(await waitForPreparation(batchId, waitMs)))
+          return success({ batchId, mode: "batch", preparing: true, busy: true, canRefresh: false, taskCounts: {} });
+        return success(batchProgress(requireBatch(batchId), includeGroups));
+      }
       const batch = requireBatch(batchId);
       await waitWhile(() => batchBusy(batch), waitMs);
       return success(batchProgress(requireBatch(batchId), includeGroups));
