@@ -46,10 +46,13 @@ export const search = [
   toggle("enable_image_search", ["Image search", "图片搜索", "画像検索"]),
 ];
 export const system = adv(text("system_prompt", ["System instruction", "系统指令", "システム指示"]));
+// The layered SVG is an output format. Prepare a raster copy when sending it back as an image.
+const imageInputs = { mediaTypes: ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"] };
 export const maskSupport = {
   mask: "white",
   primaryReference: true,
   inputPolicy: {
+    ...imageInputs,
     validateMask({ editedBounds }) {
       if (!editedBounds)
         throw new Error(localize(label("Select an area to edit", "请选择编辑区域", "編集範囲を選択してください")));
@@ -61,6 +64,7 @@ export const base = {
   family: "Nano Banana",
   label: "Nano Banana 3",
   maxReferences: 14,
+  inputPolicy: imageInputs,
   stageImages: true,
   groups: [
     { id: "frame", fields: ["aspect_ratio", "resolution", "width", "height"] },

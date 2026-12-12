@@ -91,6 +91,14 @@ test("mask metadata follows the selected image through ordering and batch compil
   }
 });
 
+test("SVG assets are rasterized for image input on every route", () => {
+  for (const provider of providers) {
+    const { c } = setup(provider);
+    assert.ok(c.inputPolicy.mediaTypes.includes("image/png"));
+    assert.ok(!c.inputPolicy.mediaTypes.includes("image/svg+xml"));
+  }
+});
+
 test("task switches retain inputs and switch off edit-mode reordering", () => {
   const { c, draft } = setup("fal", { marked_image: true }, "hat", [a, b]);
   Object.assign(draft, { creationMode: "edit", editTargetId: "ref1" });
