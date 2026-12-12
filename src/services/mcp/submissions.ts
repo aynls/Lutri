@@ -6,9 +6,9 @@ import { submitBatch } from "../generation";
 import { getState } from "../store";
 import { dimensions, identifier, McpError, success, tool } from "./contracts";
 import {
-  batchChecks,
   checkedOutput,
   checkCreation,
+  creationChecks,
   creationMode,
   creationSchema,
   executionMode,
@@ -222,7 +222,7 @@ export const submissionTools = [
         throw new McpError("INVALID_CREATION", `A cloud batch supports at most ${batchRequestLimit} total requests.`);
       const submission = await submitOnce("submit_batch", input, async (request, batchId) => {
         const items = [];
-        const checks = batchChecks();
+        const checks = creationChecks();
         let lastYield = performance.now();
         for (const [index, item] of input.items.entries()) {
           // Cached checks can otherwise keep the WebView's microtask queue busy for the entire batch.

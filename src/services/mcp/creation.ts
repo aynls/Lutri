@@ -249,7 +249,7 @@ function checkOnce(check: (key: string) => Promise<boolean>) {
 }
 
 const checkCredential = (provider: string) => native<boolean>("credential_present", { provider });
-export function batchChecks() {
+export function creationChecks() {
   return { assetExists: checkOnce(assetExists), checkCredential: checkOnce(checkCredential) };
 }
 
@@ -257,7 +257,7 @@ export async function checkCreation(
   input: CreationInput,
   mode: ExecutionMode,
   root = "creation",
-  checks = { assetExists, checkCredential },
+  checks = creationChecks(),
 ) {
   const combination = modelById(input.combinationId, `${root}.combinationId`);
   const draft = creationDraft(input, combination);
@@ -272,22 +272,25 @@ export async function checkCreation(
       path: "layerOutputDirectory",
       message: "layerOutputDirectory must be an existing absolute folder.",
     });
-  const ids = [
-    ...new Set([
-      ...draft.references.map((reference) => reference.assetId),
-      ...(draft.mask ? [draft.mask.assetId] : []),
-      ...parameterAssetIds(draft.parameters),
-    ]),
+  const images = [
+    ...(draft.references.length <= combination.maxReferences
+      ? draft.references.map(({ assetId }, index) => ({ assetId, path: `references.${index}.assetId` }))
+      : []),
+    ...(draft.mask ? [{ assetId: draft.mask.assetId, path: "mask.assetId" }] : []),
+    ...Object.entries(draft.parameters).flatMap(([key, value]) =>
+      [...new Set(parameterAssetIds(value))].map((assetId) => ({ assetId, path: `parameters.${key}` })),
+    ),
   ];
-  const available = await Promise.all(ids.map(checks.assetExists));
-  const missing = ids.filter((_, index) => !available[index]);
-  if (missing.length)
+  const available = await Promise.all(images.map(({ assetId }) => checks.assetExists(assetId)));
+  for (const [index, { assetId, path }] of images.entries()) {
+    if (available[index]) continue;
     issues.push({
       code: "ASSET_UNAVAILABLE",
-      path: "",
-      message: "Referenced image assets are missing.",
-      assetIds: missing,
+      path,
+      message: "The referenced image asset is missing.",
+      assetIds: [assetId],
     });
+  }
   const { provider } = combination;
   if (!(await checks.checkCredential(provider)))
     issues.push({
@@ -302,7 +305,7 @@ export async function requireCreation(
   input: CreationInput,
   mode: ExecutionMode,
   root?: string,
-  checks?: ReturnType<typeof batchChecks>,
+  checks?: ReturnType<typeof creationChecks>,
 ) {
   const { draft, issues } = await checkCreation(input, mode, root, checks);
   const first = issues[0];
