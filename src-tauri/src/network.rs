@@ -7,6 +7,7 @@ use std::{collections::HashMap, sync::Mutex};
 use tauri::ipc::Channel;
 use tokio::sync::watch;
 
+pub(crate) mod inline;
 mod recraft;
 
 pub(crate) fn credential(app: &tauri::AppHandle, provider: &str) -> Result<keyring::Entry, String> {
@@ -124,6 +125,8 @@ pub async fn writer_discover_efforts(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRequest {
+    #[serde(default)]
+    pub stage_images: bool,
     pub url: String,
     pub method: String,
     pub provider: String,
@@ -151,6 +154,8 @@ pub struct HttpResponse {
     status: u16,
     body: String,
     retry_after: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    staged: Vec<String>,
 }
 
 fn prepare(app: &tauri::AppHandle, request: HttpRequest) -> Result<reqwest::RequestBuilder, String> {
@@ -213,6 +218,7 @@ pub async fn http_request(
     request: HttpRequest,
 ) -> Result<HttpResponse, Value> {
     let is_recraft = request.provider == "recraft";
+    let stage_images = request.stage_images;
     let response = prepare(&app, request)?.send().await.map_err(transport_error)?;
     let status = response.status().as_u16();
     let retry_after = response
@@ -232,15 +238,22 @@ pub async fn http_request(
                     .next()
                     .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("multipart/form-data"))
             });
-    let body = if multipart {
-        recraft::multipart_result(&store, response).await?
+    let (body, staged) = if multipart {
+        (recraft::multipart_result(&store, response).await?, Vec::new())
+    } else if stage_images && response.status().is_success() {
+        let bytes = response.bytes().await.map_err(transport_error)?;
+        let root = store.root.clone();
+        tauri::async_runtime::spawn_blocking(move || inline::compact(&root, bytes, false))
+            .await
+            .map_err(|e| e.to_string())??
     } else {
-        response.text().await.map_err(transport_error)?
+        (response.text().await.map_err(transport_error)?, Vec::new())
     };
     Ok(HttpResponse {
         status,
         body,
         retry_after,
+        staged,
     })
 }
 

@@ -49,6 +49,7 @@ export const base = {
   family: "Nano Banana",
   label: "Nano Banana 3",
   maxReferences: 14,
+  stageImages: true,
   groups: [
     { id: "frame", fields: ["aspect_ratio", "resolution", "width", "height"] },
     {

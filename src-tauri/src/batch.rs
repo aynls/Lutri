@@ -255,18 +255,32 @@ pub async fn batch_output_fetch(
 pub struct OutputLine {
     line: Option<String>,
     offset: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    staged: Vec<String>,
 }
 
 #[tauri::command]
-pub fn batch_output_read(store: tauri::State<Store>, id: String, offset: u64) -> Result<OutputLine, String> {
+pub fn batch_output_read(
+    store: tauri::State<Store>,
+    id: String,
+    offset: u64,
+    stage_images: bool,
+) -> Result<OutputLine, String> {
     let mut file = std::fs::File::open(path(&store, &id)?).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
     let mut line = Vec::new();
     let count = BufReader::new(file)
         .read_until(b'\n', &mut line)
         .map_err(|e| e.to_string())?;
+    let (line, staged) = if stage_images && line.len() >= crate::network::inline::THRESHOLD {
+        let (compact, staged) = crate::network::inline::compact(&store.root, line, true)?;
+        (Some(compact), staged)
+    } else {
+        (String::from_utf8(line).ok(), Vec::new())
+    };
     Ok(OutputLine {
-        line: String::from_utf8(line).ok(),
+        line,
+        staged,
         offset: offset + count as u64,
     })
 }

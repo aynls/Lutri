@@ -1,36 +1,9 @@
+use super::inline::StagedFiles;
 use crate::storage::Store;
 use multer::{Constraints, Multipart, SizeLimit};
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
-use std::{collections::HashMap, fs::OpenOptions, io::Write, path::PathBuf};
-use uuid::Uuid;
-
-#[derive(Default)]
-struct StagedFiles(Vec<PathBuf>);
-
-impl StagedFiles {
-    fn write(&mut self, store: &Store, bytes: &[u8]) -> Result<String, String> {
-        let id = Uuid::new_v4().to_string();
-        let path = store.root.join("staging").join(&id);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| format!("Could not stage Recraft image: {error}"))?;
-        self.0.push(path);
-        file.write_all(bytes)
-            .map_err(|error| format!("Could not stage Recraft image: {error}"))?;
-        Ok(format!("staged:{id}"))
-    }
-}
-
-impl Drop for StagedFiles {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
+use std::collections::HashMap;
 
 fn parse_error(error: multer::Error) -> String {
     format!("Invalid Recraft multipart response: {error}")
@@ -90,7 +63,7 @@ pub(super) async fn multipart_result(store: &Store, response: reqwest::Response)
         .and_then(Value::as_array_mut)
         .filter(|entries| !entries.is_empty())
         .ok_or("Missing Recraft multipart image list")?;
-    let mut staged = StagedFiles::default();
+    let mut staged = StagedFiles::new(&store.root);
     for entry in entries {
         let image_id = entry
             .get("image_id")
@@ -99,13 +72,13 @@ pub(super) async fn multipart_result(store: &Store, response: reqwest::Response)
         let (bytes, media_type) = images
             .remove(image_id)
             .ok_or("Missing or repeated image in Recraft multipart metadata")?;
-        entry["url"] = Value::String(staged.write(store, &bytes)?);
+        entry["url"] = Value::String(staged.write(&bytes)?);
         entry["content_type"] = Value::String(media_type);
     }
     if !images.is_empty() {
         return Err("Unmatched Recraft multipart images".into());
     }
     // The task result pipeline now owns the staged files.
-    staged.0.clear();
+    staged.commit();
     Ok(manifest.to_string())
 }

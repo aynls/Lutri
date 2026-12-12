@@ -31,7 +31,7 @@ export function retryAfterTime(header: string | undefined, now: number): number 
   return Number.isFinite(time) ? Math.max(now, time) : undefined;
 }
 
-export async function send(request: CompiledRequest): Promise<Json> {
+export async function send(request: CompiledRequest, staged?: string[]): Promise<Json> {
   if (object(request.body).stream === true) {
     const images: Json[] = [];
     await streamEvents(request, (event) => {
@@ -53,16 +53,25 @@ export async function send(request: CompiledRequest): Promise<Json> {
     images.sort((a, b) => Number(object(a).image_index ?? 0) - Number(object(b).image_index ?? 0));
     return { data: images };
   }
-  const response = await native<{ status: number; body: string; retryAfter?: string }>("http_request", {
-    request,
-  }).catch((error: Json) => {
+  const response = await native<{ status: number; body: string; retryAfter?: string; staged?: string[] }>(
+    "http_request",
+    {
+      request: staged ? { ...request, stageImages: true } : request,
+    },
+  ).catch((error: Json) => {
     const message = string(object(error).networkError);
     if (message) throw new NetworkError(sanitizeDiagnostic(message));
     throw error;
   });
   if (response.status < 200 || response.status >= 300)
     throw new HttpError(response.status, response.body, response.retryAfter);
+  if (response.staged) staged?.push(...response.staged);
   return JSON.parse(response.body) as Json;
+}
+
+// The native side checks persisted result and layer references before unlinking.
+export async function discardUnclaimed(staged?: string[]) {
+  if (staged?.length) await native("result_discard", { urls: staged }).catch(() => {});
 }
 
 export function object(value: Json | undefined): Record<string, Json> {

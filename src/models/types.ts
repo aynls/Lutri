@@ -129,6 +129,8 @@ export interface ModelCombination {
   label: string;
   provider: ProviderId;
   protocol: Protocol;
+  /** Move large inline images to the native staging directory before IPC. */
+  stageImages?: boolean;
   batch?: {
     protocol: "google" | "openai";
     unsupportedFields?: string[];

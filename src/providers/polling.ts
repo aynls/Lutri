@@ -11,8 +11,8 @@ export class PollingTimeoutError extends Error {}
 
 export type StatusQuery = (request: CompiledRequest) => Promise<Json>;
 
-export function queryStatus(request: CompiledRequest, timeoutMs = QUERY_TIMEOUT_MS): Promise<Json> {
-  return send({ ...request, timeoutMs });
+export function queryStatus(request: CompiledRequest, timeoutMs = QUERY_TIMEOUT_MS, staged?: string[]): Promise<Json> {
+  return send({ ...request, timeoutMs }, staged);
 }
 
 export function newPollingWindow(previous?: PollingWindow): PollingWindow {
@@ -30,13 +30,14 @@ export async function pollUntilComplete(
   window: PollingWindow,
   check: (query: StatusQuery) => Promise<boolean>,
   saveRetryAfter: (time: number) => Promise<void>,
+  staged?: string[],
 ): Promise<void> {
   const remaining = () => {
     const ms = window.deadlineAt - Date.now();
     if (ms <= 0) throw new PollingTimeoutError();
     return ms;
   };
-  const query: StatusQuery = (request) => queryStatus(request, Math.min(QUERY_TIMEOUT_MS, remaining()));
+  const query: StatusQuery = (request) => queryStatus(request, Math.min(QUERY_TIMEOUT_MS, remaining()), staged);
   let delay = Math.max(POLL_INTERVAL_MS, (window.retryAfterAt ?? 0) - Date.now());
   let backoff = POLL_INTERVAL_MS;
   for (;;) {

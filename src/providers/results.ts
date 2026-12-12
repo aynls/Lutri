@@ -75,8 +75,9 @@ export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
       array(object(object(candidate).content).parts).flatMap((part) => {
         const value = object(part),
           inline = object(value.inlineData);
+        if (value.thought === true) return [];
         const data = string(inline.data),
-          mime = imageMediaType(string(inline.mimeType));
+          mime = imageMediaType(string(inline.mimeType) ?? string(object(value.fileData).mimeType));
         const url = data
           ? `data:${mime ?? "application/octet-stream"};base64,${data}`
           : string(object(value.fileData).fileUri);
@@ -93,7 +94,7 @@ export function imageResults(protocol: Protocol, raw: Json): RemoteImage[] {
         const data = string(value.data),
           mime = imageMediaType(string(value.mime_type));
         const url = data ? `data:${mime ?? "application/octet-stream"};base64,${data}` : string(value.uri);
-        return [{ url, mediaType: mime ?? imageSourceMediaType(url) }];
+        return url ? [{ url, mediaType: mime ?? imageSourceMediaType(url) }] : [];
       });
   const sample = string(object(result.result).sample);
   if (sample) return [{ url: sample, mediaType: imageSourceMediaType(sample) }];

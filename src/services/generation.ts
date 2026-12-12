@@ -12,7 +12,15 @@ import { regionsWithoutReferences } from "../domain/references";
 import { validateDraft } from "../models/validateDraft";
 import { combinationById } from "../models";
 import { maxRequestCount, values } from "../models/shared";
-import { HttpError, ProviderTaskFailed, array, object, retryAfterTime, send } from "../providers/transport";
+import {
+  HttpError,
+  ProviderTaskFailed,
+  array,
+  object,
+  retryAfterTime,
+  send,
+  discardUnclaimed,
+} from "../providers/transport";
 import { imageResults, responseMetadata, type RemoteImage } from "../providers/results";
 import { queryGenerationResult, recoveryFrom } from "../providers/recovery";
 import { newPollingWindow, pollUntilComplete, PollingTimeoutError } from "../providers/polling";
@@ -465,6 +473,7 @@ async function queryTask(
   task: GenerationTask,
   combination: ModelCombination,
   consume: (result: Awaited<ReturnType<typeof queryGenerationResult>>) => Promise<boolean>,
+  staged?: string[],
 ): Promise<void> {
   const { recovery, polling } = task;
   if (!recovery || !polling) throw new Error("Original task cannot be queried; no new request was sent.");
@@ -475,6 +484,7 @@ async function queryTask(
       task.polling = { ...polling, retryAfterAt };
       await saveTask({ ...task });
     },
+    staged,
   );
 }
 
@@ -483,6 +493,7 @@ async function runTask(id: string, action: TaskExecution) {
   if (!saved) return;
   const task = structuredClone(saved),
     combination = combinationById(task.draft.combinationId);
+  const staged: string[] | undefined = combination.stageImages ? [] : undefined;
   try {
     delete task.error;
     delete task.httpStatus;
@@ -491,28 +502,33 @@ async function runTask(id: string, action: TaskExecution) {
       if (task.status === "download-failed" && task.recovery && task.results.some((result) => !result.assetId)) {
         task.polling = newPollingWindow(task.polling);
         await saveTask({ ...task });
-        await queryTask(task, combination, async (refreshed) => {
-          if (!refreshed.done) return true;
-          const images =
-            combination.layerDecomposition?.fullCanvas && task.draft.parameters.layer_decomposition
-              ? fullCanvasResult(refreshed.images)
-              : refreshed.images;
-          for (const result of task.results) {
-            const remote = images.find((image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId);
-            if (!result.assetId && remote && (remote.url || remote.layerSources)) {
-              const previous = [result.url, ...(result.layerSources ?? []).map((source) => source.url)].filter(
-                (url): url is string => !!url?.startsWith("staged:"),
-              );
-              const staged = await stageImage(remote);
-              result.url = staged.url;
-              result.layerSources = staged.layerSources;
-              await saveTask({ ...task, results: [...task.results] });
-              if (previous.length) await native("result_discard", { urls: [...new Set(previous)] }).catch(() => {});
+        await queryTask(
+          task,
+          combination,
+          async (refreshed) => {
+            if (!refreshed.done) return true;
+            const images =
+              combination.layerDecomposition?.fullCanvas && task.draft.parameters.layer_decomposition
+                ? fullCanvasResult(refreshed.images)
+                : refreshed.images;
+            for (const result of task.results) {
+              const remote = images.find((image, index) => (image.remoteId ?? `result:${index}`) === result.remoteId);
+              if (!result.assetId && remote && (remote.url || remote.layerSources)) {
+                const previous = [result.url, ...(result.layerSources ?? []).map((source) => source.url)].filter(
+                  (url): url is string => !!url?.startsWith("staged:"),
+                );
+                const staged = await stageImage(remote);
+                result.url = staged.url;
+                result.layerSources = staged.layerSources;
+                await saveTask({ ...task, results: [...task.results] });
+                if (previous.length) await native("result_discard", { urls: [...new Set(previous)] }).catch(() => {});
+              }
             }
-          }
-          await receive(task, refreshed.images, true, refreshed.metadata, refreshed.failures);
-          return true;
-        });
+            await receive(task, refreshed.images, true, refreshed.metadata, refreshed.failures);
+            return true;
+          },
+          staged,
+        );
       }
       return;
     }
@@ -568,7 +584,7 @@ async function runTask(id: string, action: TaskExecution) {
       if (!claimed) return;
       let response;
       try {
-        response = await send(compiled);
+        response = await send(compiled, staged);
         task.recovery = recoveryFrom(combination, response, submissionId, compiled.url);
       } catch (error) {
         if (error instanceof HttpError) {
@@ -628,13 +644,18 @@ async function runTask(id: string, action: TaskExecution) {
     task.awaitingResults = true;
     task.status = "generating";
     await saveTask({ ...task });
-    await queryTask(task, combination, async (result) => {
-      const hasFailureChanges =
-        result.failures !== undefined && (result.failures.length > 0 || task.results.length > 0);
-      if (result.done || result.images.length || hasFailureChanges)
-        await receive(task, result.images, result.done, result.metadata, result.failures);
-      return result.done;
-    });
+    await queryTask(
+      task,
+      combination,
+      async (result) => {
+        const hasFailureChanges =
+          result.failures !== undefined && (result.failures.length > 0 || task.results.length > 0);
+        if (result.done || result.images.length || hasFailureChanges)
+          await receive(task, result.images, result.done, result.metadata, result.failures);
+        return result.done;
+      },
+      staged,
+    );
   } catch (error) {
     if (getState().tasks.find((entry) => entry.id === id)?.status === "cancelled") return;
     if (error instanceof HttpError) task.httpStatus = error.status;
@@ -658,6 +679,8 @@ async function runTask(id: string, action: TaskExecution) {
     task.error = error instanceof PollingTimeoutError ? t("retrievalTimeout") : sanitizeDiagnostic(error);
     task.updatedAt = Date.now();
     await saveTask({ ...task });
+  } finally {
+    await discardUnclaimed(staged);
   }
 }
 

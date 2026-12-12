@@ -19,6 +19,10 @@ pub fn result_discard(store: tauri::State<Store>, urls: Vec<String>) -> Result<u
     let db = store.db.lock().map_err(|error| error.to_string())?;
     let mut removed = 0;
     for (id, layers) in ids {
+        // Successful downloads normally consume their temporary file immediately.
+        if !layers && !store.root.join("staging").join(&id).exists() {
+            continue;
+        }
         let url = format!("staged:{id}");
         let referenced = db
             .query_row(

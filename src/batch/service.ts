@@ -24,10 +24,10 @@ import {
 import { receive, downloadResults } from "../services/generation";
 import { resolveOutputs, type OutputOptions } from "../services/outputs";
 import { imageResults, responseMetadata } from "../providers/results";
-import { array, object, send, string } from "../providers/transport";
+import { array, object, send, string, discardUnclaimed } from "../providers/transport";
 import { queryStatus } from "../providers/polling";
 import { sanitizeDiagnostic } from "../providers/diagnostics";
-import { compileBatchRequest, validateBatchDraft } from "./capabilities";
+import { batchCombinations, compileBatchRequest, validateBatchDraft } from "./capabilities";
 import { b, type BatchMessage } from "./messages";
 
 export class BatchValidationError extends Error {
@@ -472,6 +472,9 @@ async function consumeResult(group: CloudBatchGroup, taskIds: Set<string>, raw: 
 
 async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: CloudBatchStatus) {
   const taskIds = new Set(group.taskIds);
+  const stageImages = batchCombinations.some(
+    (c) => c.model === group.model && c.provider === group.provider && c.stageImages,
+  );
   let badRows = 0;
   let firstIssue: string | undefined;
   const invalidFiles = new Set<string>();
@@ -482,7 +485,11 @@ async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: Cl
     let offset = 0;
     let row = 0;
     for (;;) {
-      const next = await native<{ line: string | null; offset: number }>("batch_output_read", { id, offset });
+      const next = await native<{ line: string | null; offset: number; staged?: string[] }>("batch_output_read", {
+        id,
+        offset,
+        stageImages,
+      });
       if (next.offset === offset) break;
       offset = next.offset;
       row++;
@@ -495,7 +502,10 @@ async function retrieveGroup(batchId: string, group: CloudBatchGroup, finish: Cl
           // Continue from the next physical line of the file.
         }
       }
-      const issue = value === undefined ? b("invalidResultRow") : await consumeResult(group, taskIds, value);
+      const issue =
+        value === undefined
+          ? b("invalidResultRow")
+          : await consumeResult(group, taskIds, value).finally(() => discardUnclaimed(next.staged));
       if (issue) {
         badRows++;
         firstIssue ??= `${fileId} #${row} · ${issue}`;
