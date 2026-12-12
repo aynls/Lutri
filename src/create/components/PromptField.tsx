@@ -5,13 +5,8 @@ import { insertReference } from "../../domain/references";
 import { t } from "../../i18n";
 import type { PromptUsage } from "../../models/types";
 import { c } from "../messages";
+import { promptText } from "../promptText";
 
-function serialize(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
-  if (node instanceof HTMLElement && node.dataset.referenceId) return `[[ref:${node.dataset.referenceId}]]`;
-  if (node.nodeName === "BR") return "\n";
-  return Array.from(node.childNodes).map(serialize).join("");
-}
 function pill(id: string, name: string, missing = false) {
   const span = document.createElement("span");
   span.dataset.referenceId = id;
@@ -41,18 +36,19 @@ export function PromptField({
   const invalid = usage ? !!usage.error : !!limit && (length > limit.max || (length > 0 && length < (limit.min ?? 0)));
   const input = useRef<HTMLDivElement>(null),
     selection = useRef<Range | null>(null);
-  const publish = () => {
-    if (input.current) onChange({ ...draft, prompt: serialize(input.current) });
-  };
   const remember = () => {
     const current = window.getSelection();
     if (current?.rangeCount && input.current?.contains(current.anchorNode))
       selection.current = current.getRangeAt(0).cloneRange();
   };
+  const publish = () => {
+    remember();
+    if (input.current) onChange({ ...draft, prompt: promptText(input.current) });
+  };
   useLayoutEffect(() => {
     const editor = input.current;
     if (!editor) return;
-    if (serialize(editor) !== draft.prompt) {
+    if (promptText(editor) !== draft.prompt) {
       editor.replaceChildren();
       let cursor = 0;
       for (const match of draft.prompt.matchAll(/\[\[ref:([^\]]+)\]\]/g)) {
@@ -88,7 +84,6 @@ export function PromptField({
     const current = window.getSelection();
     current?.removeAllRanges();
     current?.addRange(range);
-    remember();
     publish();
   };
   return (
@@ -106,6 +101,7 @@ export function PromptField({
         className="prompt-editor"
         data-field="prompt"
         data-label={c("promptLimit")}
+        data-empty={draft.prompt.length === 0}
         data-placeholder={usage?.placeholder ?? t("promptPlaceholder")}
         ref={input}
         contentEditable

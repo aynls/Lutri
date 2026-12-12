@@ -183,13 +183,16 @@ h2 {
   border-radius: 5px;
 }
 .prompt-editor {
+  position: relative;
   min-height: 172px;
   border-radius: 7px;
   font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.85;
   padding: 12px;
 }
-.prompt-editor:empty::before {
+.prompt-editor[data-empty="true"]::before {
+  position: absolute;
+  inset: 12px 12px auto;
   content: attr(data-placeholder);
   color: var(--muted);
   pointer-events: none;

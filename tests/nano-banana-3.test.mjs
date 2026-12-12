@@ -649,3 +649,22 @@ test("layer lists use native fal descriptions, ordered instructions and matching
     assert.ok(different.layerSources.every((l) => l.name === undefined));
   }
 });
+
+test("contenteditable preserves typed and pasted lines and stable image tokens", async () => {
+  const { promptText } = await load("create/promptText");
+  const text = (textContent) => ({ nodeName: "#text", textContent });
+  const div = (...childNodes) => ({ nodeName: "DIV", childNodes });
+  const br = { nodeName: "BR" };
+  const ref = { nodeName: "SPAN", dataset: { referenceId: "source" }, childNodes: [text("pear")] };
+  assert.equal(promptText(div(br)), "");
+  assert.equal(promptText(div(div(br))), "");
+  assert.equal(promptText(div(br, div(br))), "\n");
+  assert.equal(promptText(div(text("red"), div(text("green")), div(text("blue")))), "red\ngreen\nblue");
+  assert.equal(promptText(div(div(text("red")), div(br), div(text("blue")), div(br))), "red\n\nblue\n");
+  assert.equal(
+    promptText(div(text("red "), ref, div(br), div(text("blue "), ref))),
+    "red [[ref:source]]\n\nblue [[ref:source]]",
+  );
+  assert.equal(promptText(div(text("red"), br, text("blue"))), "red\nblue");
+  assert.equal(promptText(div(text("a\nb\nc"))), "a\nb\nc");
+});
