@@ -349,3 +349,41 @@ test("8K eligibility uses prepared dimensions and provider-specific patch thresh
       assert.throws(() => compileBatchRequest(c, { ...ctx, imageDimensions: [{ width: 1024, height: 1024 }] }), /2K/);
   }
 });
+
+test("instance, depth and normal maps bind to one source and request lossless output", () => {
+  for (const provider of ["google", "fal", "comfy", "runware"]) {
+    for (const field of ["instance_segmentation", "metric_depth", "surface_normals"]) {
+      const prompt = field === "instance_segmentation" ? "pears" : "";
+      const { c, draft, ctx } = setup(
+        provider,
+        { [field]: true, aspect_ratio: "2:3", background: "transparent" },
+        prompt,
+        [a],
+      );
+      assert.deepEqual(validateDraft(draft, 20), []);
+      assert.equal(missingRequiredPrompt(draft, c), false);
+      assert.ok(c.validate({ ...draft, references: [] }).length);
+      assert.ok(c.validate({ ...draft, mask: { referenceId: "ref0" } }).length);
+      const req = c.compile(ctx);
+      assert.doesNotMatch(JSON.stringify(req.body), /background|aspectRatio|aspect_ratio|2:3|num_images/);
+      if (provider === "fal") {
+        assert.ok(req.url.endsWith("/dense-perception"));
+        assert.equal(req.body.task, field);
+        assert.equal(req.body.image_url, a);
+        assert.equal(submittedPrompt(req), prompt);
+        if (field === "instance_segmentation") {
+          assert.equal(req.body.target, "pears");
+          assert.ok(c.validate({ ...draft, prompt: "a".repeat(5001) }).length);
+        }
+      } else {
+        assert.match(JSON.stringify(req.body), /PNG|image\/png/);
+        const text = submittedPrompt(req);
+        assert.match(text, /pixel-for-pixel/);
+        if (field === "instance_segmentation") assert.match(text, /pears/);
+        if (field === "metric_depth") assert.match(text, /metric depth/);
+        if (field === "surface_normals") assert.match(text, /surface normal/);
+        if (provider === "google") assert.equal(compileBatchRequest(c, ctx).prompt, text);
+      }
+    }
+  }
+});

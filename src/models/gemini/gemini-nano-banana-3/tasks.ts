@@ -2,9 +2,12 @@ import { c } from "../../../create/messages";
 import type { GenerationDraft } from "../../../domain/types";
 import { label, localize, t } from "../../../i18n";
 import { number, select, toggle } from "../../fields";
-import { request, validateFields, values } from "../../shared";
+import { validateFields, values } from "../../shared";
+import { compileFalTask } from "./fal";
+import { targets } from "./shared";
 import type { CompileContext, FieldDefinition, ImageTask, ModelCombination } from "../../types";
 import { upscaleErrors, upscaleInputs, upscaleTask, upscaling } from "./upscale";
+import { mapKind, mapPrompt, perceptionTasks } from "./perception";
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
 const segmenting = (draft: GenerationDraft) => draft.parameters.object_segmentation === true;
@@ -29,13 +32,6 @@ function layerPrompt(count: number, instructions: string) {
   ]
     .filter(Boolean)
     .join("\n");
-}
-
-function targets(prompt: string) {
-  return prompt
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
 }
 
 function segmentPrompt(objects: string[], centered: boolean, marked: boolean) {
@@ -79,6 +75,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     });
   // Comfy lists UPSCALE in its schema but rejects even image-only requests.
   if (provider === "google" || provider === "fal" || provider === "runware") imageTasks.push(upscaleTask);
+  if (provider !== "openrouter") imageTasks.push(...perceptionTasks);
   const selected = (draft: GenerationDraft) =>
     imageTasks.filter(({ field, value }) => draft.parameters[field] === value);
   const controls: FieldDefinition[] = imageTasks
@@ -126,6 +123,7 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
           "uploadImagesToStorage",
         ].includes(field.key);
       if (separating(draft) || segmenting(draft)) return taskFields.has(field.key);
+      if (mapKind(draft.parameters)) return field.key !== "aspect_ratio" && taskFields.has(field.key);
       if (vectorizing(draft))
         return taskFields.has(field.key) || ["system_prompt", "outputFormat", "numberResults"].includes(field.key);
       return true;
@@ -145,17 +143,20 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (provider !== "runware") parameters.svg_layering = true;
       return { ...context, draft: { ...draft, parameters } };
     }
-    if (!separating(draft) && !segmenting(draft)) return context;
+    const map = mapKind(draft.parameters);
+    if (!separating(draft) && !segmenting(draft) && !map) return context;
     const { num_layers, layer_decomposition, object_segmentation, placement, marked_image } = values(controls, draft);
-    if (layer_decomposition) parameters.thinking_level ??= "high";
+    if (layer_decomposition || map) parameters.thinking_level ??= "high";
     if (object_segmentation) parameters.background = "transparent";
     if (provider === "runware") parameters.outputFormat = "PNG";
     else if (provider !== "openrouter") parameters.mime_type = "image/png";
     return {
       ...context,
-      prompt: layer_decomposition
-        ? layerPrompt(Number(num_layers), context.prompt)
-        : segmentPrompt(targets(context.prompt), placement === "centered", !!marked_image),
+      prompt: map
+        ? mapPrompt(map, context.prompt)
+        : layer_decomposition
+          ? layerPrompt(Number(num_layers), context.prompt)
+          : segmentPrompt(targets(context.prompt), placement === "centered", !!marked_image),
       draft: { ...context.draft, parameters },
     };
   }
@@ -172,17 +173,22 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     layerDecomposition: layers ? { maxLayers: 5, fullCanvas: true } : undefined,
     referenceLimit(draft) {
       if (segmenting(draft)) return draft.parameters.marked_image ? 2 : 1;
-      if (upscaling(draft) && provider === "runware") return 1;
+      if (mapKind(draft.parameters) || (upscaling(draft) && provider === "runware")) return 1;
       return combination.maxReferences;
     },
     batch: combination.batch ? { ...combination.batch, prepare } : undefined,
     outputCount: (p, prompt = "") =>
-      p.layer_decomposition || p.svg_layering
+      p.layer_decomposition || p.svg_layering || mapKind(p)
         ? 1
         : p.object_segmentation
           ? Math.max(1, targets(prompt).length)
           : combination.outputCount(p),
     measurePrompt(draft) {
+      if (draft.parameters.instance_segmentation)
+        return {
+          counter: String(draft.prompt.length),
+          limits: localize(label("Object category (optional)", "对象类别（可选）", "対象の種類（任意）")),
+        };
       if (!segmenting(draft)) return undefined;
       const count = targets(draft.prompt).length;
       const limit = provider === "fal" ? 10 : multiple ? undefined : 1;
@@ -206,6 +212,11 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       if (resolutions && draft.parameters.resolution && !resolutions.includes(String(draft.parameters.resolution)))
         errors.push(`${localize(tasks[0].label)}: ${resolutions.join(", ")}`);
       if (upscaling(draft)) errors.push(...upscaleErrors(draft));
+      if (mapKind(draft.parameters)) {
+        if (draft.references.length !== 1) errors.push(c("singleEditImage"));
+        if (provider === "fal" && draft.parameters.instance_segmentation && draft.prompt.length > 5000)
+          errors.push(`${c("promptLimit")}: ≤ 5000`);
+      }
       if (vectorizing(draft)) {
         const min = combination.promptLimit?.min ?? 1;
         if (draft.prompt.trim().length < min) errors.push(`${c("promptLimit")}: ≥ ${min}`);
@@ -243,33 +254,8 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     },
     compile(context) {
       if (!selected(context.draft).length) return combination.compile(context);
-      if (provider === "fal") {
-        const params = values(providerFields, context.draft);
-        if (upscaling(context.draft))
-          return request("fal", "https://queue.fal.run/google/nano-banana-3/upsample", {
-            ...params,
-            resolution: upscaleInputs(combination, context),
-            image_urls: context.images,
-          });
-        const { layer_decomposition, object_segmentation, marked_image, placement, num_layers } = values(
-          controls,
-          context.draft,
-        );
-        const prompt = context.prompt;
-        if (vectorizing(context.draft))
-          return request("fal", "https://queue.fal.run/google/nano-banana-3/svg-layering", {
-            ...params,
-            prompt,
-            ...(context.images.length ? { image_urls: context.images } : {}),
-          });
-        const endpoint = layer_decomposition ? "layer-decomposition" : "segment";
-        return request("fal", "https://queue.fal.run/google/nano-banana-3/" + endpoint, {
-          ...params,
-          image_url: context.images[0],
-          ...(object_segmentation ? { objects: targets(prompt), placement } : { prompt, num_layers }),
-          ...(marked_image ? { marked_image_url: context.images[1] } : {}),
-        });
-      }
+      if (provider === "fal")
+        return compileFalTask(context, values(providerFields, context.draft), values(controls, context.draft));
       return combination.compile(prepare(context));
     },
   };

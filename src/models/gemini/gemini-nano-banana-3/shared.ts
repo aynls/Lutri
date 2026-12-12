@@ -6,6 +6,12 @@ import { validateFields } from "../../shared";
 import type { FieldDefinition, ModelCombination } from "../../types";
 
 export const model = "gemini-nano-banana-3";
+export function targets(prompt: string) {
+  return prompt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
 export const ratios = [
   "1:1",
   "2:3",

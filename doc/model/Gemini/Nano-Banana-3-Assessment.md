@@ -2,11 +2,9 @@
 
 2026-12-12 核对。已接入的参数见 [Nano Banana 3 API](Nano-Banana-3.md)。下文只讨论后续选择。
 
-## 用实例分割色图辅助蒙版
+## 视觉感知图的使用边界
 
-对象分割直接产出透明素材。实例分割为每个实例赋予不同颜色，更适合从一堆重复物体里选几件做局部修改。建议放在蒙版编辑器内，点击颜色选取实例，可累加、反选和手工修边，再导出与原图同尺寸的黑白蒙版。保留原图和源图绑定，检查色图与原图的空间对齐，避免缩放插值混入新颜色。
-
-[Google 稠密视觉感知](https://ai.google.dev/gemini-api/docs/image-generation#promptable-dense-visual-perception) 通过指令生成无损 PNG。[fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/dense-perception&expand=openapi-3.0) 提供 `/dense-perception`，其中 `task = instance_segmentation` 可搭配 `target` 指定类别。另两项 `metric_depth` 和 `surface_normals` 适合景深、重光照和三维素材制作。深度图是编码后的估计值，法线在相机空间，接入前应先定义解码和导出方式。建议暂缓这两项。
+[Google 视觉感知](https://ai.google.dev/gemini-api/docs/image-generation#promptable-dense-visual-perception) 的深度图和相机空间法线图适合景深、重光照及三维素材制作。Lutri 保存模型输出的 RGB 图片，沿用图库的原件导出。不同模型调用给出的深度估计可有差异，暂不把颜色换算为定量测距结果或自动改变法线轴向。
 
 ## 暂缓视频与 PDF 输入
 

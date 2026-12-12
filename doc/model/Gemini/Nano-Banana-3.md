@@ -2,7 +2,7 @@
 
 2026-12-12 核对。Lutri 使用统一模型 ID `gemini-nano-banana-3`。五个渠道均可文生图或按顺序传入最多 14 张参考图。支持 1K、2K、4K、8K 和 14 种比例（1:1、2:3、3:2、3:4、4:3、4:5、5:4、9:16、16:9、21:9、1:4、4:1、1:8、8:1）。背景可选自动、透明或不透明。思考强度有 minimal、medium、high 三档，仅在接口支持时发送。
 
-创作页通过“任务”切换生成或编辑、图层拆分、对象分割、分层 SVG 和云端超分。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
+创作页通过“任务”切换生成或编辑、图层拆分、对象分割、分层 SVG、云端超分、实例分割图、深度图和法线图。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
 
 Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
 
@@ -100,3 +100,15 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - [Comfy Router 契约](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json) 列出 `UPSCALE`，2026-12-12 实测 2K 和 4K 的纯图片请求均返回 HTTP 400，提示不支持系统指令。省略系统指令仍能复现，暂不提供入口。OpenRouter 没有声明该任务。
 
 按准备后的发送副本验证边长 16–16384 px，总像素不超过 8192²，长宽比不超过 8:1。8K 需要按两边分别向上取整计算的 32×32 分块数超过 2048。Google 的模型规则也接受长边至少 4096 px 的输入。若图片过小，先选择 2K，再对结果单独执行 8K。
+
+## 实例分割图、深度图和法线图
+
+[Google 视觉感知说明](https://ai.google.dev/gemini-api/docs/image-generation#promptable-dense-visual-perception) 描述三种 RGB 图。每次仅输入一张原图并返回一张图。三种任务互斥，不带蒙版、搜索、输出宽高比、背景或普通生成数量。建议使用高思考强度。
+
+- `instance_segmentation=true` 生成实例分割图，每个实例使用不同纯色，背景为黑色。提示词可填写目标类别，留空时识别前景物体。与直接生成透明素材的对象分割分开。
+- `metric_depth=true` 生成彩色深度估计图。提示词可指定如何理解透明物体等细节。颜色表达模型估计的距离，不能作为测量数据。
+- `surface_normals=true` 生成相机坐标系下的 RGB 法线图，提示词可说明忽略哪些表面细节。
+
+[fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/dense-perception&expand=openapi-3.0) 使用专用 `/dense-perception`，传 `image_url` 和同名 `task`。实例分割的提示词映射到 `target`（最多 5000 字符），其他两项映射到 `prompt`。结果取 `image.url`。
+
+Google、Comfy Router、Runware 使用模型指令和 PNG 输出，默认思考强度为 high。Google Batch 使用相同指令，批接口没有独立的 MIME 类型选项。Comfy Router 和 Runware 均实测取得三种 1024×1024 PNG。OpenRouter 当前图像端点缺少无损输出设置，未提供这三项任务。
