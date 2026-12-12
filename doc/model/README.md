@@ -9,7 +9,7 @@
 | GPT Image 2.5 / 2.6 Flare、Sunburst × OpenAI | Images API；有图仍走 edits，提示词表达参考创作 |
 | Grok Imagine Image 2.0 × xAI、Muse Image × Meta | 有图走 edits，提示词表达参考创作 |
 | FLUX 3.1 Image × BFL、Comfy Router、Runware、OpenRouter、fal | 按供应商发送有序参考图，提示词表达参考创作。fal 有图走对应档位的编辑端点。 |
-| GPT Image 2.5 Flare / Sunburst、FLUX 3 Image / Klein、Nano Banana 2.1 / 2 Lite、Seedream 5 Pro / Flash / Lite、Qwen Image 3.0、Grok Imagine Image 2.0、MAI Image 2.5、Muse Image × fal | 有图走各自 edit 路径，提示词表达参考创作 |
+| GPT Image 2.5 Flare / Sunburst、FLUX 3 Image / Klein、Nano Banana 3 / 2.1 / 2 Lite、Seedream 5 Pro / Flash / Lite、Qwen Image 3.0、Grok Imagine Image 2.0、MAI Image 2.5、Muse Image × fal | 有图走各自 edit 路径，提示词表达参考创作 |
 | Nano Banana 2 / Pro × fal | 基础生成路径，参考图依次放入 context 的 image 部分；编辑与 auto 保留原 edit 路径 |
 | Recraft V4.1 / Pro / Utility / Utility Pro × Recraft | generations 的 style_reference_urls；编辑走 imageToImage |
 | Ideogram 4.6 × Ideogram | 生成发送无图请求。常规编辑与精确编辑均使用选定原图，并将其放到参考图之前。 |
@@ -23,7 +23,7 @@ Ideogram 4.5 × Ideogram / Comfy 继续使用独立的 `edit_mode: generate | pr
 | FLUX 3 Image | [3.1](FLUX/flux-3-1-image/)、[3](FLUX/flux-3-image/)、[Klein](FLUX/flux-3-image-klein/) |
 | GPT Image 2.5 / 2.6 | [OpenAI](GPT/gpt-image-OpenAI.md)、[2.5 各供应商](GPT/gpt-image-2.5/)、[2.6 各供应商](GPT/gpt-image-2.6/) |
 | Qwen Image | [各供应商](Qwen/qwen-image/) |
-| Nano Banana | [API 资料](Gemini/Nano-Banana-API.md) |
+| Nano Banana | [Nano Banana 3](Gemini/Nano-Banana-3.md) · [API 资料](Gemini/Nano-Banana-API.md) |
 | Seedream 5.0 | [各供应商](Seedream/seedream-5/) |
 | Seedream 5.5 | [Runware](Seedream/seedream-5.5/Runware.md)、[Comfy Router](Seedream/seedream-5.5/Comfy.md)、[fal](Seedream/seedream-5.5/fal.md)、[火山方舟](Seedream/seedream-5.5/Ark.md)、[BytePlus](Seedream/seedream-5.5/BytePlus.md)、[OpenRouter](Seedream/seedream-5.5/OpenRouter.md) |
 | MiniMax H3-Image / HighSpeed | [Runware、fal、OpenRouter、Comfy Router、MiniMax](MiniMax/H3-Image.md) |

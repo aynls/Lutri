@@ -25,7 +25,7 @@ Each model has its own strengths and ways of interpreting an idea. Lutri tailors
 | --- | --- |
 | **FLUX** | FLUX 3.1 Image, FLUX 3 Image, FLUX 3 Image Klein |
 | **GPT Image** | GPT Image 2.6 Flare, GPT Image 2.6 Sunburst, GPT Image 2.5 Flare, GPT Image 2.5 Sunburst |
-| **Nano Banana / Gemini** | Nano Banana 2.1, Nano Banana 2, Nano Banana 2 Lite, Nano Banana Pro |
+| **Nano Banana / Gemini** | Nano Banana 3, Nano Banana 2.1, Nano Banana 2, Nano Banana 2 Lite, Nano Banana Pro |
 | **Seedream** | Seedream 5.5, Seedream 5 Pro, Seedream 5 Lite, Seedream 5 Flash |
 | **Qwen Image** | Qwen Image 3.0, Qwen Image 3.0-pro, Qwen Image 2.1-pro, Qwen Image 2.1-turbo |
 | **Grok** | Grok Imagine Image 2.0 |

@@ -1,0 +1,58 @@
+# Nano Banana 3
+
+2026-12-12 核对。Lutri 使用统一模型 ID `gemini-nano-banana-3`。五个渠道均可文生图或按顺序传入最多 14 张参考图。支持 1K、2K、4K、8K 和 14 种比例（1:1、2:3、3:2、3:4、4:3、4:5、5:4、9:16、16:9、21:9、1:4、4:1、1:8、8:1）。背景可选自动、透明或不透明。思考强度有 minimal、medium、high 三档，仅在接口支持时发送。
+
+Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
+
+## Google
+
+[模型规格](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3) · [图像生成和编辑](https://ai.google.dev/gemini-api/docs/image-generation) · [Batch](https://ai.google.dev/gemini-api/docs/batch-api) · [REST 字段](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta)
+
+`POST https://generativelanguage.googleapis.com/v1beta/interactions`，使用 `x-goog-api-key` 和 `Api-Revision: 2026-05-20`。
+
+```json
+{
+  "model": "gemini-nano-banana-3",
+  "input": [{ "type": "text", "text": "A blue teapot" }],
+  "response_format": { "type": "image", "aspect_ratio": "1:1", "image_size": "1K", "background": "transparent", "mime_type": "image/png" },
+  "generation_config": { "thinking_level": "medium" }
+}
+```
+
+- 图片使用 `type: image`、`mime_type`、Base64 `data`。蒙版追加在参考图之后，底图和蒙版通过 `annotations[].type = image_metadata` 的 `reference_type` 分别标为 `base_image`、`mask`。
+- 可传 `previous_interaction_id`。搜索工具 `google_search` 的 `search_types` 可选 `web_search`、`image_search` 或两者。透明背景需 PNG 或省略 MIME，普通输出也支持 JPEG。取 `steps` 中 `model_output` 的图片。
+- 批处理使用 `models/gemini-nano-banana-3:batchGenerateContent`，沿用 [Google Batch 公共流程](Nano-Banana-API.md)。不支持上一轮 ID 和输出 MIME。使用 `generationConfig.imageConfig` 下的 `aspectRatio`、`imageSize` 和大写 `background`，思考强度为 `thinkingConfig.thinkingLevel`。图片使用 `inlineData`，底图、蒙版的 `imageMetadata.referenceType` 为 `BASE_IMAGE`、`MASK`。图片搜索使用 `googleSearch.searchTypes.imageSearch`，可并列 `webSearch`。
+
+## Comfy Router
+
+[Router Schema](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json)
+
+`POST https://api.comfy.org/v2/models/vertexai/gemini-nano-banana-pro-3`，Bearer 鉴权。路径包含 `pro`。请求将提示词和 `inlineData` 顺序放入 `contents[0].parts`。系统指令使用 `systemInstruction.parts[].text`，`generationConfig.responseModalities` 为 `["IMAGE"]`。比例、分辨率、背景和思考强度同 Google Batch。自定义宽高编译为 `imageSize: "1536x1024"` 这样的字符串，不再传比例和档位，面积上限 2048²，最大比例 8:1。可在 `imageConfig.imageOutputOptions.mimeType` 指定 PNG 或 JPEG，透明背景使用 PNG。开启 `uploadImagesToStorage` 时也需同时处理返回的 `fileData.fileUri` 和 `inlineData`。
+
+## OpenRouter
+
+[Image API 端点](https://openrouter.ai/api/v1/images/models/google/gemini-nano-banana-3/endpoints)
+
+`POST https://openrouter.ai/api/v1/images`，Bearer 鉴权。传 `model: google/gemini-nano-banana-3`、`prompt`，可选 `aspect_ratio`、`resolution`、`background`。每次一张。参考图写入 `input_references[].image_url.url`，类型为 `image_url`。读取 `data[].b64_json` 和 `media_type`。
+
+## fal
+
+[生成 schema](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3&expand=openapi-3.0) · [编辑 schema](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/edit&expand=openapi-3.0)
+
+`POST https://queue.fal.run/google/nano-banana-3`，Key 鉴权。有图追加 `/edit`，传 `image_urls` 和可选 `mask_url`。沿用 fal 队列并读取 `images[].url`。
+
+- `prompt` 长度 3–50000。可选 `system_prompt`、`seed`、`thinking_level`、`enable_web_search`、`enable_image_search`、`safety_tolerance`（字符串 1–6）。
+- `aspect_ratio` 额外支持 auto。可选 `resolution`、`background`、`num_images`（1–4）、`limit_generations`、`sync_mode`。输出 `output_format` 为 png、jpeg 或 webp，透明背景要求 png（默认）。
+
+## Runware
+
+[模型参数和尺寸表](https://runware.ai/docs/models/google-gemini-nano-banana-3)
+
+`POST https://api.runware.ai/v1`，Bearer 鉴权。使用异步 `imageInference`，模型为 `google:gemini-nano-banana@3`。按原 `taskUUID` 用 `getResponse` 查询 `imageURL`。
+
+- `positivePrompt` 长度 3–45000，`numberResults` 为 1–20。图片和蒙版分别放入 `inputs.referenceImages`、`inputs.maskImage`，单文件最多 20 MB。
+- 无比例时传 `resolution`，默认 1K。指定比例时按官方表换算成 `width`、`height`，省略 `resolution`。普通位图可自定义两边各 512–2048 像素。
+- `settings` 包含可选的 `systemPrompt`、`background`、`thinkingLevel`、`webSearch`、`imageSearch`、`safetyTolerance`（high、medium、low、none、off）。
+- `outputFormat` 可选 JPG、PNG、WEBP、SVG。透明背景未选格式时发送 PNG。SVG 和蒙版限 1K、2K 预设，SVG 不能配合搜索或蒙版。
+
+本页记录 Lutri 创作板块的图像请求。未接入专用超分、分层、分割、视频和 PDF 输入任务。

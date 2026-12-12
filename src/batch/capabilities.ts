@@ -1,7 +1,7 @@
 import type { GenerationDraft, Parameters } from "../domain/types";
 import { combinations, combinationById } from "../models";
 import type { CompileContext, ModelCombination } from "../models/types";
-import { initialDraft, validateFields } from "../models/shared";
+import { initialDraft, validateFields, values } from "../models/shared";
 import { draftIssues } from "../models/validateDraft";
 import { inlineData } from "../models/requests";
 import { submittedPrompt } from "../providers/submittedPrompt";
@@ -83,7 +83,12 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
     return { endpoint: new URL(request.url).pathname, body: request.body!, prompt: submittedPrompt(request) };
   }
   if (combination.batch?.protocol !== "google") throw new Error(b("unsupported"));
-  const p = context.draft.parameters;
+  const p = values(combination.fields, context.draft);
+  const images = context.images.map((image, index) => ({
+    inlineData: inlineData(image),
+    ...(index === 0 && context.mask ? { imageMetadata: { referenceType: "BASE_IMAGE" } } : {}),
+  }));
+  if (context.mask) images.push({ inlineData: inlineData(context.mask), imageMetadata: { referenceType: "MASK" } });
   return {
     endpoint: `models/${combination.model}:batchGenerateContent`,
     prompt: context.prompt,
@@ -91,7 +96,7 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
       contents: [
         {
           role: "user",
-          parts: [{ text: context.prompt }, ...context.images.map((image) => ({ inlineData: inlineData(image) }))],
+          parts: [{ text: context.prompt }, ...images],
         },
       ],
       generationConfig: {
@@ -99,10 +104,19 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
         imageConfig: {
           ...(p.aspect_ratio ? { aspectRatio: p.aspect_ratio } : {}),
           ...(p.resolution ? { imageSize: p.resolution } : {}),
+          ...(p.background ? { background: String(p.background).toUpperCase() } : {}),
         },
         ...(p.thinking_level ? { thinkingConfig: { thinkingLevel: String(p.thinking_level).toUpperCase() } } : {}),
       },
-      ...(p.enable_web_search ? { tools: [{ googleSearch: {} }] } : {}),
+      ...(p.enable_image_search
+        ? {
+            tools: [
+              { googleSearch: { searchTypes: { imageSearch: {}, ...(p.enable_web_search ? { webSearch: {} } : {}) } } },
+            ],
+          }
+        : p.enable_web_search
+          ? { tools: [{ googleSearch: {} }] }
+          : {}),
     },
   };
 }

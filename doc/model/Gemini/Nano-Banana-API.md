@@ -1,6 +1,6 @@
 # Nano Banana 图像 API
 
-本文介绍 Nano Banana 2 Lite、2.1、2 和 Pro 的图像生成与编辑接口。
+[Nano Banana 3](Nano-Banana-3.md) 单独记录。本文介绍 Nano Banana 2 Lite、2.1、2 和 Pro 的图像生成与编辑接口。
 
 ## Google Gemini API
 
