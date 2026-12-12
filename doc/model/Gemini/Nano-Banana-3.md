@@ -8,7 +8,7 @@
 
 Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
 
-图片按 [Gemini 输入格式](https://ai.google.dev/gemini-api/docs/image-understanding#supported-formats) 准备。分层 SVG 用作图片输入时，按发送尺寸渲染为 PNG 副本，图库保留可编辑的 SVG 原件。
+图片按 [Gemini 输入格式](https://ai.google.dev/gemini-api/docs/image-understanding#supported-formats) 准备。分层 SVG 用作图片输入时，按发送尺寸渲染为 PNG 副本，图库保留可编辑的 SVG 原件。只有 `viewBox` 或使用百分比宽高时，按图库记录的画布尺寸计算比例。
 
 普通请求、结果查询和 Google Batch 单行响应达到 4 MiB 时，桌面端先将内嵌图片解码到本地暂存目录，再把引用传入界面。此阈值仅决定传输方式。下载失败时保留任务仍在引用的文件。Comfy 返回的思考过程图片不作为成品或图层。
 

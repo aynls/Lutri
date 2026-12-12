@@ -538,4 +538,16 @@ mod tests {
         assert_eq!(preview.pixels.get_pixel(80, 120).0, [255, 0, 0, 255]);
         assert_eq!(preview.pixels.get_pixel(400, 120).0, [0, 0, 0, 0]);
     }
+
+    #[test]
+    fn svg_viewbox_supplies_dimensions_for_reuse() {
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600">
+            <rect width="600" height="500" fill="blue"/>
+        </svg>"#;
+        let preview = ImageRender::svg(source, true).unwrap();
+        assert_eq!(preview.dimensions, (1200, 600));
+        assert_eq!(preview.pixels.dimensions(), (480, 240));
+        assert_eq!(preview.pixels.get_pixel(120, 120).0, [0, 0, 255, 255]);
+        assert_eq!(preview.pixels.get_pixel(360, 120).0, [0, 0, 0, 0]);
+    }
 }

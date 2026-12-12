@@ -1,13 +1,13 @@
 import type { GenerationDraft, Rectangle } from "../domain/types";
 import { compilePrompt } from "../domain/references";
 import type { ModelCombination, ProviderConfiguration } from "../models/types";
-import { assetData, assetInputData } from "../services/native";
+import { assetData, assetInputData, type ImageDimensions } from "../services/native";
 import { maskDimensionError, prepareMask } from "../services/masks";
 import { c } from "./messages";
 import { orderedCreationDraft } from "../models/creation";
 import { toPixels } from "./components/regionGeometry";
 
-async function bitmap(data: string) {
+async function bitmap(data: string, svgSize?: ImageDimensions) {
   const type = data.slice(5, data.indexOf(";"));
   // SVG blob decoding is not available in every WebView. Decode through an
   // image element while retaining the original data URL for native SVG inputs.
@@ -15,14 +15,19 @@ async function bitmap(data: string) {
     const image = new Image();
     image.src = data;
     await image.decode();
-    return createImageBitmap(image);
+    // A viewBox alone supplies an aspect ratio but no intrinsic browser dimensions.
+    if (svgSize) {
+      image.width = svgSize.width;
+      image.height = svgSize.height;
+    }
+    return image;
   }
   const bytes = Uint8Array.from(atob(data.slice(data.indexOf(",") + 1)), (character) => character.charCodeAt(0));
   const blob = new Blob([bytes], { type });
   return createImageBitmap(blob, { imageOrientation: "from-image" });
 }
 
-function renderBitmap(image: ImageBitmap, width: number, height: number, smooth = true) {
+function renderBitmap(image: ImageBitmap | HTMLImageElement, width: number, height: number, smooth = true) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -36,7 +41,8 @@ function renderBitmap(image: ImageBitmap, width: number, height: number, smooth 
 
 /** Keep the clean reference intact. The provider receives a marked copy as Image 2. */
 export async function markedImage(assetId: string, box: Rectangle) {
-  const image = await bitmap((await assetInputData(assetId)).dataUrl);
+  const asset = await assetInputData(assetId);
+  const image = await bitmap(asset.dataUrl, asset);
   try {
     const { width, height } = image;
     const canvas = renderBitmap(image, width, height);
@@ -47,7 +53,7 @@ export async function markedImage(assetId: string, box: Rectangle) {
     context.strokeRect(x, y, w, h);
     return canvas.toDataURL("image/png");
   } finally {
-    image.close();
+    if ("close" in image) image.close();
   }
 }
 
@@ -81,7 +87,7 @@ export function preparedDimensions(
   return result;
 }
 
-function assertOpaque(image: ImageBitmap) {
+function assertOpaque(image: ImageBitmap | HTMLImageElement) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
@@ -112,18 +118,22 @@ export async function prepareCompileContext(
   const dimensions: { width: number; height: number }[] = [];
   const images: string[] = [];
   let sourceDimensions: { width: number; height: number } | undefined;
-  for (const { dataUrl: original, hasOrientation } of originals) {
-    const image = await bitmap(original);
+  for (const asset of originals) {
+    const { dataUrl: original, hasOrientation } = asset;
+    const mime = original.slice(5, original.indexOf(";"));
+    const svgSize =
+      mime === "image/svg+xml" ? preparedDimensions(asset.width, asset.height, draft, combination) : undefined;
+    const image = await bitmap(original, svgSize);
     try {
-      sourceDimensions ??= { width: image.width, height: image.height };
-      const { width, height } = preparedDimensions(image.width, image.height, draft, combination);
+      const source = svgSize ? asset : image;
+      sourceDimensions ??= { width: source.width, height: source.height };
+      const { width, height } = svgSize ?? preparedDimensions(image.width, image.height, draft, combination);
       dimensions.push({ width, height });
-      const mime = original.slice(5, original.indexOf(";"));
       if (policy.opaque) assertOpaque(image);
       const needsEncoding =
         hasOrientation ||
-        width !== image.width ||
-        height !== image.height ||
+        width !== source.width ||
+        height !== source.height ||
         (policy.mediaTypes && !policy.mediaTypes.includes(mime)) ||
         policy.opaque;
       const canKeepJpeg =
@@ -137,7 +147,7 @@ export async function prepareCompileContext(
         throw new Error(`${c("inputLimit")}: ${(bytes(encoded) / 1_000_000).toFixed(1)} MB`);
       images.push(encoded);
     } finally {
-      image.close();
+      if ("close" in image) image.close();
     }
   }
   let mask: string | undefined;
@@ -154,7 +164,7 @@ export async function prepareCompileContext(
       if (policy.maskBytes && bytes(mask) > policy.maskBytes)
         throw new Error(`${c("inputLimit")}: ${c("prepare")} mask`);
     } finally {
-      image.close();
+      if ("close" in image) image.close();
     }
   }
   if (

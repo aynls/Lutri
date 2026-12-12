@@ -52,7 +52,7 @@ export interface ImageDimensions {
 }
 export const assetDimensions = (id: string) => invoke<ImageDimensions>("asset_image_info", { id, includeData: false });
 export const assetInputData = (id: string) =>
-  invoke<{ dataUrl: string; hasOrientation: boolean }>("asset_image_info", { id, includeData: true });
+  invoke<ImageDimensions & { dataUrl: string; hasOrientation: boolean }>("asset_image_info", { id, includeData: true });
 export const assetExists = (id: string) => invoke<boolean>("asset_exists", { id });
 export const downloadAsset = (url: string, resultId: string) =>
   native<GalleryEntry>("asset_download", { url, resultId });
