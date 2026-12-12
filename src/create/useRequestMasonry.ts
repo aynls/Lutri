@@ -166,10 +166,18 @@ export function useRequestMasonry(structure: string) {
       heights = nextHeights;
     };
     arrange();
-    const observer = new ResizeObserver(arrange);
+    // Changing card widths during resize delivery can invalidate other observed cards.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(arrange);
+    });
     observer.observe(grid.parentElement!);
     groups.forEach(({ card }) => observer.observe(card, { box: "border-box" }));
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [structure]);
   return host;
 }
