@@ -148,7 +148,7 @@ Base64 来源使用 `{ "source": { "type": "dataUrl", "dataUrl": "data:image/png
 | `OUTPUT_DIRECTORY_REQUIRED`、`OUTPUT_DIRECTORY_UNAVAILABLE` | 设置有效目录或关闭额外另存为。                             |
 | `TASK_NOT_FOUND`、`BATCH_NOT_FOUND`                         | 查询现存任务或批次。                                       |
 | `TASK_NOT_RESUMABLE`                                        | 当前任务没有可恢复的原始结果；如需重新生成，提交新的创作。 |
-| `BATCH_BUSY`                                                | 查询批次状态，待当前云端操作结束后重试取消。               |
+| `BATCH_BUSY`                                                | 其他批次正在准备时用原标识重试提交。取消遇忙时等待当前操作结束。 |
 | `REQUEST_ID_CONFLICT`                                       | 找回原批次，或为新的创作使用新标识。                       |
 | `BRIDGE_TIMEOUT`                                            | 查询已有任务，或用原调用标识及相同参数重试提交。           |
 | `OPERATION_FAILED`                                          | 阅读脱敏消息并检查应用状态。                               |

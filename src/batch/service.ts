@@ -36,6 +36,7 @@ export class BatchValidationError extends Error {
 }
 
 const busy = new Map<string, Promise<void>>();
+export class BatchBusyError extends Error {}
 let submitting = false;
 export const isCloudBusy = (id: string) => busy.has(id);
 const remoteActive = new Set<CloudBatchStatus>(["queued", "running", "cancelling"]);
@@ -137,7 +138,7 @@ export async function submitCloudBatch(options?: {
   output: OutputOptions;
   mcpRequest: NonNullable<GenerationBatch["mcpRequest"]>;
 }): Promise<GenerationBatch> {
-  if (submitting) throw new Error(b("submitting"));
+  if (submitting) throw new BatchBusyError(b("submitting"));
   submitting = true;
   const fileIds: string[] = [];
   let persisted = false;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { GenerationBatch } from "../../domain/types";
-import { submitCloudBatch, BatchValidationError } from "../../batch/service";
+import { submitCloudBatch, BatchBusyError, BatchValidationError } from "../../batch/service";
 import { batchRequestLimit } from "../../batch/capabilities";
 import { submitBatch } from "../generation";
 import { getState } from "../store";
@@ -15,7 +15,7 @@ import {
   requireCreation,
 } from "./creation";
 
-let submissions: Promise<unknown> = Promise.resolve();
+const pending = new Map<string, { fingerprint: string; operation: Promise<GenerationBatch> }>();
 
 function submissionReceipt(batch: GenerationBatch, reused: boolean) {
   return success({
@@ -36,37 +36,33 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function submitOnce(
+async function submitOnce(
   name: string,
   input: { requestId: string },
   submit: (request: NonNullable<GenerationBatch["mcpRequest"]>) => Promise<GenerationBatch>,
 ) {
-  const operation = submissions
-    .catch(() => {})
-    .then(async () => {
-      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical({ name, input })));
-      const fingerprint = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const existing = getState().batches.find((batch) => batch.mcpRequest?.id === input.requestId);
-      if (existing) {
-        if (existing.mcpRequest?.fingerprint !== fingerprint)
-          throw new McpError(
-            "REQUEST_ID_CONFLICT",
-            "This requestId already identifies a different creation request. Use a new ID for intentional new work.",
-            { batchId: existing.id },
-          );
-        return submissionReceipt(existing, true);
-      }
-      try {
-        const batch = await submit({ id: input.requestId, fingerprint });
-        return submissionReceipt(batch, false);
-      } catch (error) {
-        if (error instanceof BatchValidationError)
-          throw new McpError("INVALID_CREATION", "Correct the batch items before submitting.", error.issues);
-        throw error;
-      }
-    });
-  submissions = operation;
-  return operation;
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical({ name, input })));
+  const fingerprint = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = input.requestId;
+  const active = pending.get(id);
+  const existing = getState().batches.find((batch) => batch.mcpRequest?.id === id);
+  const known = existing?.mcpRequest ?? active;
+  if (known && known.fingerprint !== fingerprint)
+    throw new McpError(
+      "REQUEST_ID_CONFLICT",
+      "This requestId already identifies a different creation request. Use a new ID for intentional new work.",
+      existing ? { batchId: existing.id } : undefined,
+    );
+  if (existing) return submissionReceipt(existing, true);
+  if (active) return submissionReceipt(await active.operation, true);
+
+  const operation = submit({ id, fingerprint });
+  pending.set(id, { fingerprint, operation });
+  try {
+    return submissionReceipt(await operation, false);
+  } finally {
+    pending.delete(id);
+  }
 }
 
 const requestId = identifier
@@ -162,7 +158,20 @@ export const submissionTools = [
             draft: await requireCreation(item, "batch", `items.${index}`),
           });
         const output = await checkedOutput("batch", input);
-        return submitCloudBatch({ items, output, mcpRequest: request });
+        try {
+          return await submitCloudBatch({ items, output, mcpRequest: request });
+        } catch (error) {
+          if (error instanceof BatchBusyError)
+            throw new McpError(
+              "BATCH_BUSY",
+              "Another batch is being prepared. Retry with the same requestId.",
+              undefined,
+              true,
+            );
+          if (error instanceof BatchValidationError)
+            throw new McpError("INVALID_CREATION", "Correct the batch items before submitting.", error.issues);
+          throw error;
+        }
       }),
     { idempotent: true, external: true },
   ),
