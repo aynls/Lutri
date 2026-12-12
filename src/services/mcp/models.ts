@@ -44,9 +44,8 @@ function capabilities(combination: ModelCombination) {
         }
       : null,
     promptLimit,
-    imageTasks: combination.imageTasks?.map(({ field, value, label, prompt }) => ({
-      field,
-      value,
+    imageTasks: combination.imageTasks?.map(({ label, prompt, ...task }) => ({
+      ...task,
       name: label.en,
       prompt: prompt ?? ("required" as const),
     })),
@@ -170,6 +169,8 @@ export const modelTools = [
               value: z.union([z.literal(true), z.string()]),
               name: z.string(),
               prompt: z.enum(["required", "optional", "none"]),
+              resolutions: z.array(z.string()).optional(),
+              perImage: z.boolean().optional(),
             }),
           )
           .optional(),

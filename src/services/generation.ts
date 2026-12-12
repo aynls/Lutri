@@ -39,6 +39,7 @@ import {
   editTargetId,
   missingRequiredPrompt,
   orderedCreationDraft,
+  outputsPerRequest,
   validateCreation,
 } from "../models/creation";
 import { resolveOutputs, type OutputOptions } from "./outputs";
@@ -123,6 +124,7 @@ async function createBatch(
   });
   const now = Date.now();
   const batch: GenerationBatch = { id: crypto.randomUUID(), createdAt: now, origin, taskIds: [], mcpRequest };
+  const outputCount = outputsPerRequest(draft, combination);
   const tasks: GenerationTask[] = Array.from({ length: draft.requestCount }, (_, requestIndex) => ({
     id: crypto.randomUUID(),
     batchId: batch.id,
@@ -131,12 +133,12 @@ async function createBatch(
     updatedAt: now,
     draft: structuredClone(draft),
     status: "queued",
-    feedPublishedThrough: combination.outputCount(draft.parameters, draft.prompt) - 1,
+    feedPublishedThrough: outputCount - 1,
     results: [],
   }));
   batch.taskIds = tasks.map((task) => task.id);
   const slots = tasks.flatMap((task) =>
-    Array.from({ length: combination.outputCount(draft.parameters, draft.prompt) }, (_, resultIndex) => ({
+    Array.from({ length: outputCount }, (_, resultIndex) => ({
       id: crypto.randomUUID(),
       taskId: task.id,
       resultIndex,
@@ -220,8 +222,7 @@ export async function receive(
     result.index = index;
   });
   task.status = "downloading";
-  const publishedThrough =
-    (task.feedPublishedThrough ?? combination.outputCount(task.draft.parameters, task.draft.prompt) - 1) - removedCount;
+  const publishedThrough = (task.feedPublishedThrough ?? outputsPerRequest(task.draft, combination) - 1) - removedCount;
   task.feedPublishedThrough = Math.max(publishedThrough, task.results.length - 1);
   if (metadata) {
     const known = new Map<string, string>();

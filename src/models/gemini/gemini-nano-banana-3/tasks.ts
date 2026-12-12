@@ -4,6 +4,7 @@ import { label, localize, t } from "../../../i18n";
 import { number, select, toggle } from "../../fields";
 import { request, validateFields, values } from "../../shared";
 import type { CompileContext, FieldDefinition, ImageTask, ModelCombination } from "../../types";
+import { upscaleErrors, upscaleInputs, upscaleTask, upscaling } from "./upscale";
 
 const separating = (draft: GenerationDraft) => draft.parameters.layer_decomposition === true;
 const segmenting = (draft: GenerationDraft) => draft.parameters.object_segmentation === true;
@@ -74,7 +75,12 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       field: provider === "runware" ? "outputFormat" : "svg_layering",
       value: provider === "runware" ? "SVG" : true,
       label: label("Layered SVG", "分层 SVG", "レイヤー付き SVG"),
+      resolutions: provider === "runware" ? ["1K", "2K"] : undefined,
     });
+  // Comfy lists UPSCALE in its schema but rejects even image-only requests.
+  if (provider === "google" || provider === "fal" || provider === "runware") imageTasks.push(upscaleTask);
+  const selected = (draft: GenerationDraft) =>
+    imageTasks.filter(({ field, value }) => draft.parameters[field] === value);
   const controls: FieldDefinition[] = imageTasks
     .filter((task) => task.value === true)
     .map(({ field, label }) => ({
@@ -109,6 +115,16 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
     ...field,
     visible(draft: GenerationDraft) {
       if (field.visible && !field.visible(draft)) return false;
+      if (upscaling(draft))
+        return [
+          "resolution",
+          "mime_type",
+          "outputFormat",
+          "output_format",
+          "sync_mode",
+          "safety_tolerance",
+          "uploadImagesToStorage",
+        ].includes(field.key);
       if (separating(draft) || segmenting(draft)) return taskFields.has(field.key);
       if (vectorizing(draft))
         return taskFields.has(field.key) || ["system_prompt", "outputFormat", "numberResults"].includes(field.key);
@@ -120,6 +136,11 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
   function prepare(context: CompileContext): CompileContext {
     const { draft } = context;
     const parameters = values(providerFields, draft);
+    if (upscaling(draft)) {
+      parameters.resolution = upscaleInputs(combination, context);
+      parameters.upscale = true;
+      return { ...context, prompt: "", draft: { ...draft, parameters } };
+    }
     if (vectorizing(draft)) {
       if (provider !== "runware") parameters.svg_layering = true;
       return { ...context, draft: { ...draft, parameters } };
@@ -149,8 +170,11 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
         : group,
     ),
     layerDecomposition: layers ? { maxLayers: 5, fullCanvas: true } : undefined,
-    referenceLimit: (draft) =>
-      segmenting(draft) ? (draft.parameters.marked_image ? 2 : 1) : combination.maxReferences,
+    referenceLimit(draft) {
+      if (segmenting(draft)) return draft.parameters.marked_image ? 2 : 1;
+      if (upscaling(draft) && provider === "runware") return 1;
+      return combination.maxReferences;
+    },
     batch: combination.batch ? { ...combination.batch, prepare } : undefined,
     outputCount: (p, prompt = "") =>
       p.layer_decomposition || p.svg_layering
@@ -173,16 +197,18 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       };
     },
     validate(draft) {
-      if (!separating(draft) && !segmenting(draft) && !vectorizing(draft))
-        return [...validateFields(controls, draft), ...combination.validate(draft)];
+      const tasks = selected(draft);
+      if (!tasks.length) return [...validateFields(controls, draft), ...combination.validate(draft)];
       const errors = validateFields(fields, draft);
-      if (imageTasks.filter(({ field, value }) => draft.parameters[field] === value).length > 1)
+      if (tasks.length > 1)
         errors.push(localize(label("Choose one task", "请选择一种任务", "タスクを1つ選択してください")));
+      const { resolutions } = tasks[0];
+      if (resolutions && draft.parameters.resolution && !resolutions.includes(String(draft.parameters.resolution)))
+        errors.push(`${localize(tasks[0].label)}: ${resolutions.join(", ")}`);
+      if (upscaling(draft)) errors.push(...upscaleErrors(draft));
       if (vectorizing(draft)) {
         const min = combination.promptLimit?.min ?? 1;
         if (draft.prompt.trim().length < min) errors.push(`${c("promptLimit")}: ≥ ${min}`);
-        if (provider === "runware" && ["4K", "8K"].includes(String(draft.parameters.resolution)))
-          errors.push("SVG: 1K, 2K");
       }
       if (separating(draft) && draft.references.length !== 1) errors.push(c("singleLayerSource"));
       if (segmenting(draft)) {
@@ -216,10 +242,15 @@ export function withImageTasks(combination: ModelCombination): ModelCombination 
       return errors;
     },
     compile(context) {
-      if (!separating(context.draft) && !segmenting(context.draft) && !vectorizing(context.draft))
-        return combination.compile(context);
+      if (!selected(context.draft).length) return combination.compile(context);
       if (provider === "fal") {
         const params = values(providerFields, context.draft);
+        if (upscaling(context.draft))
+          return request("fal", "https://queue.fal.run/google/nano-banana-3/upsample", {
+            ...params,
+            resolution: upscaleInputs(combination, context),
+            image_urls: context.images,
+          });
         const { layer_decomposition, object_segmentation, marked_image, placement, num_layers } = values(
           controls,
           context.draft,

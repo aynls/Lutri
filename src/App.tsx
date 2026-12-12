@@ -26,7 +26,7 @@ import { BrandMark } from "./components/ModelIcon";
 import { OutputControls } from "./components/OutputControls";
 import { ModelSelector } from "./create/components/ModelSelector";
 import { CreationControl } from "./create/components/CreationControl";
-import { activeImageTask, editTargetId, missingRequiredPrompt } from "./models/creation";
+import { activeImageTask, editTargetId, missingRequiredPrompt, outputsPerRequest } from "./models/creation";
 import type { ModelCombination } from "./models/types";
 import type { CreationMode, GalleryEntry, GenerationDraft } from "./domain/types";
 import { missingPromptReferences, regionsWithoutReferences } from "./domain/references";
@@ -599,7 +599,7 @@ export default function App() {
     : validateDraft(state.draft, maxRequestCount(state.preferences), validationTargets);
   if (!isBatch && state.preferences.outputs?.generationAuto && !state.preferences.outputs.directory?.trim())
     validation.push(t("saveDirectoryRequired"));
-  const expectedImages = state.draft.requestCount * combination.outputCount(state.draft.parameters, state.draft.prompt);
+  const expectedImages = state.draft.requestCount * outputsPerRequest(state.draft, combination);
   const promptEmpty = missingRequiredPrompt(state.draft, combination);
   const imageTask = activeImageTask(state.draft, combination);
   const canSubmit =
@@ -713,14 +713,16 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                <PromptField
-                  draft={state.draft}
-                  onChange={changeDraft}
-                  onWriters={() => setWriters(true)}
-                  limit={combination.promptLimit}
-                  usage={combination.measurePrompt?.(state.draft)}
-                  regions={!!combination.regions}
-                />
+                {(imageTask?.prompt !== "none" || !!state.draft.prompt) && (
+                  <PromptField
+                    draft={state.draft}
+                    onChange={changeDraft}
+                    onWriters={() => setWriters(true)}
+                    limit={imageTask ? undefined : combination.promptLimit}
+                    usage={combination.measurePrompt?.(state.draft)}
+                    regions={!!combination.regions}
+                  />
+                )}
                 {!!combination.maxReferences && (
                   <References
                     draft={state.draft}

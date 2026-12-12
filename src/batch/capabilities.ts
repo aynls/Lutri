@@ -99,13 +99,14 @@ export function compileBatchRequest(combination: ModelCombination, context: Comp
       contents: [
         {
           role: "user",
-          parts: [{ text: context.prompt }, ...images],
+          parts: p.upscale ? images : [{ text: context.prompt }, ...images],
         },
       ],
       generationConfig: {
-        responseModalities: ["TEXT", "IMAGE"],
+        responseModalities: p.upscale ? ["IMAGE"] : ["TEXT", "IMAGE"],
         imageConfig: {
           ...(p.svg_layering ? { task: "SVG_LAYERING" } : {}),
+          ...(p.upscale ? { task: "UPSCALE" } : {}),
           ...(p.aspect_ratio ? { aspectRatio: p.aspect_ratio } : {}),
           ...(p.resolution ? { imageSize: p.resolution } : {}),
           ...(p.background ? { background: String(p.background).toUpperCase() } : {}),

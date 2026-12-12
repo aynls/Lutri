@@ -10,6 +10,7 @@ import { FrameFields } from "./FrameFields";
 import { RememberedDetails } from "./RememberedDetails";
 import { validateFields } from "../../models/shared";
 import { LayerOutputDirectory } from "./LayerOutputDirectory";
+import { activeImageTask } from "../../models/creation";
 
 function JsonInput({
   id,
@@ -185,8 +186,11 @@ export function ParameterField({
 }
 
 export function ParameterFields(props: FormProps) {
+  const active = activeImageTask(props.draft, props.combination);
   const visible = props.combination.fields.flatMap((field) => {
     if (field.visible && !field.visible(props.draft)) return [];
+    if (field.key === "resolution" && active?.resolutions)
+      return [{ ...field, options: active.resolutions, default: active.resolutions[0], allowDefault: false }];
     const task = props.combination.imageTasks?.find((entry) => entry.field === field.key);
     if (!task) return [field];
     if (task.value === true || props.draft.parameters[field.key] === task.value) return [];

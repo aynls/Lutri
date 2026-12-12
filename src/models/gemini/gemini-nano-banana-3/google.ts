@@ -36,6 +36,7 @@ export const combination: ModelCombination = {
   compile(context) {
     const p = values(fields, context.draft);
     const svg = context.draft.parameters.svg_layering === true;
+    const task = svg ? "svg_layering" : context.draft.parameters.upscale ? "upscale" : undefined;
     const searchTypes = [
       ...(p.enable_web_search ? ["web_search"] : []),
       ...(p.enable_image_search ? ["image_search"] : []),
@@ -44,7 +45,7 @@ export const combination: ModelCombination = {
     if (context.mask) input.push(imagePart(context.mask, "mask"));
     const compiled = request("google", "https://generativelanguage.googleapis.com/v1beta/interactions", {
       model,
-      input: [{ type: "text", text: context.prompt }, ...input],
+      input: task === "upscale" ? input : [{ type: "text", text: context.prompt }, ...input],
       response_format: {
         type: "image",
         ...(p.aspect_ratio ? { aspect_ratio: p.aspect_ratio } : {}),
@@ -54,11 +55,11 @@ export const combination: ModelCombination = {
       },
       ...(searchTypes.length ? { tools: [{ type: "google_search", search_types: searchTypes }] } : {}),
       ...(svg ? { response_modalities: ["text", "image"] } : {}),
-      ...(p.thinking_level || svg
+      ...(p.thinking_level || task
         ? {
             generation_config: {
               ...(p.thinking_level ? { thinking_level: p.thinking_level } : {}),
-              ...(svg ? { image_config: { task: "svg_layering" } } : {}),
+              ...(task ? { image_config: { task } } : {}),
             },
           }
         : {}),

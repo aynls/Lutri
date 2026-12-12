@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { GenerationDraft, Parameters } from "../../domain/types";
 import { combinationById } from "../../models";
 import { initialDraft, maxRequestCount, referenceLimit } from "../../models/shared";
-import { editTargetId, missingRequiredPrompt, orderedCreationDraft } from "../../models/creation";
+import { editTargetId, missingRequiredPrompt, orderedCreationDraft, outputsPerRequest } from "../../models/creation";
 import type { DraftIssue, FieldDefinition, ModelCombination } from "../../models/types";
 import { draftIssues } from "../../models/validateDraft";
 import { batchDraftIssues, compileBatchRequest } from "../../batch/capabilities";
@@ -341,7 +341,7 @@ export async function previewCreation(
     maxReferences: referenceLimit(combination, draft),
     maskTarget: draft.mask?.referenceId,
     requestCount: draft.requestCount,
-    expectedImages: draft.requestCount * combination.outputCount(draft.parameters, draft.prompt),
+    expectedImages: draft.requestCount * outputsPerRequest(draft, combination),
     ...output,
     layerOutputDirectory: draft.parameters.layer_decomposition ? draft.layerOutputDirectory : undefined,
   };

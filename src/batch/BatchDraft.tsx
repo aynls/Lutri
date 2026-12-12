@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { displayPrompt, missingPromptReferences } from "../domain/references";
 import { combinationById } from "../models";
 import { providerNames } from "../models/shared";
+import { outputsPerRequest } from "../models/creation";
 import { useApplication } from "../services/store";
 import { copyBatchItem, editBatchItem, removeBatchItem } from "./draft";
 import { validateBatchDraft } from "./capabilities";
@@ -76,7 +77,7 @@ export function BatchDraft({
         <ol className="batch-draft-list">
           {creation.items.map((item, index) => {
             const combination = combinationById(item.draft.combinationId);
-            const outputCount = combination.outputCount(item.draft.parameters, item.draft.prompt);
+            const outputCount = outputsPerRequest(item.draft, combination);
             const errors = [...new Set([...validateBatchDraft(item.draft), ...(issues[item.id] ?? [])])];
             const selected = creation.editing?.id === item.id;
             const parameterSummary = combination.fields

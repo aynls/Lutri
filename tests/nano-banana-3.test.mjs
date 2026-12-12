@@ -278,3 +278,74 @@ test("only the final SVG is saved, including on recovery and tool-only responses
   );
   assert.deepEqual(fetched.images, [{ url: "vector", mediaType: mime }]);
 });
+
+test("upscale uses images only, retains order, and hides unrelated controls", async () => {
+  const { outputsPerRequest } = await load("models/creation");
+  for (const provider of ["openrouter", "comfy"]) {
+    const { c, draft } = setup(provider, { upscale: true }, "", [a]);
+    assert.ok(!c.imageTasks.some((t) => t.field === "upscale"));
+    assert.ok(validateDraft(draft, 20).length);
+  }
+  for (const provider of ["google", "fal", "runware"]) {
+    const inputs = provider === "runware" ? [a] : [a, b];
+    const { c, draft, ctx } = setup(
+      provider,
+      { upscale: true, aspect_ratio: "3:2", background: "transparent", thinking_level: "high" },
+      "",
+      inputs,
+    );
+    assert.equal(missingRequiredPrompt(draft, c), false);
+    assert.equal(outputsPerRequest(draft, c), inputs.length);
+    assert.deepEqual(validateDraft(draft, 20), []);
+    assert.ok(validateDraft({ ...draft, prompt: "a word" }, 20).length);
+    assert.ok(c.validate({ ...draft, references: [] }).length);
+    assert.ok(c.validate({ ...draft, parameters: { upscale: true, resolution: "1K" } }).length);
+    const request = c.compile(ctx);
+    const body = request.body;
+    assert.doesNotMatch(JSON.stringify(body), /prompt|"text"|aspect|background|thinking|2:3/i);
+    if (provider === "google") {
+      assert.equal(body.generation_config.image_config.task, "upscale");
+      assert.equal(body.response_format.image_size, "2K");
+      assert.deepEqual(
+        body.input.map((x) => x.data),
+        ["YQ==", "Yg=="],
+      );
+      assert.deepEqual(validateBatchDraft(draft), []);
+      const batch = compileBatchRequest(c, ctx).body;
+      assert.deepEqual(
+        batch.contents[0].parts.map((x) => x.inlineData.data),
+        ["YQ==", "Yg=="],
+      );
+      assert.equal(batch.generationConfig.imageConfig.task, "UPSCALE");
+    }
+    if (provider === "runware") {
+      assert.equal(body[0].settings.task, "upscale");
+      assert.equal(body[0].resolution, "2K");
+      assert.deepEqual(body[0].inputs.referenceImages, [a]);
+      assert.ok(
+        validateDraft({ ...draft, references: [...draft.references, { id: "ref1", purpose: "reference" }] }, 20).length,
+      );
+    }
+    if (provider === "fal") {
+      assert.ok(request.url.endsWith("/upsample"));
+      assert.deepEqual(body, { resolution: "2K", image_urls: [a, b] });
+    }
+    const task = c.imageTasks.find((t) => t.field === "upscale");
+    assert.equal(selectImageTask({ ...draft, parameters: { resolution: "1K" } }, c, task).parameters.resolution, "2K");
+  }
+});
+
+test("8K eligibility uses prepared dimensions and provider-specific patch thresholds", () => {
+  for (const provider of ["google", "fal", "runware"]) {
+    const { c, ctx } = setup(provider, { upscale: true, resolution: "8K" }, "", [a]);
+    const compile = (width, height) => c.compile({ ...ctx, imageDimensions: [{ width, height }] });
+    assert.throws(() => compile(2048, 1024), /2K/);
+    assert.doesNotThrow(() => compile(2049, 1024));
+    assert.throws(() => compile(2048, 15));
+    assert.throws(() => compile(16384, 8192));
+    if (provider === "runware") assert.throws(() => compile(4096, 512));
+    else assert.doesNotThrow(() => compile(4096, 512));
+    if (provider === "google")
+      assert.throws(() => compileBatchRequest(c, { ...ctx, imageDimensions: [{ width: 1024, height: 1024 }] }), /2K/);
+  }
+});

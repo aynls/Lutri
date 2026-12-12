@@ -9,6 +9,11 @@ export function activeImageTask(draft: GenerationDraft, combination: ModelCombin
   return combination.imageTasks?.find(({ field, value }) => draft.parameters[field] === value);
 }
 
+export function outputsPerRequest(draft: GenerationDraft, combination: ModelCombination) {
+  if (activeImageTask(draft, combination)?.perImage) return Math.max(1, draft.references.length);
+  return combination.outputCount(draft.parameters, draft.prompt);
+}
+
 export function missingRequiredPrompt(draft: GenerationDraft, combination: ModelCombination) {
   return (
     !draft.prompt.trim() &&
@@ -23,6 +28,8 @@ export function selectImageTask(draft: GenerationDraft, combination: ModelCombin
   for (const { field, value } of combination.imageTasks ?? [])
     if (parameters[field] === value) delete parameters[field];
   if (next) parameters[next.field] = next.value;
+  if (next?.resolutions && !next.resolutions.includes(String(parameters.resolution)))
+    parameters.resolution = next.resolutions[0];
   return { ...draft, parameters };
 }
 

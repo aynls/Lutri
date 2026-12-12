@@ -2,7 +2,7 @@
 
 2026-12-12 核对。Lutri 使用统一模型 ID `gemini-nano-banana-3`。五个渠道均可文生图或按顺序传入最多 14 张参考图。支持 1K、2K、4K、8K 和 14 种比例（1:1、2:3、3:2、3:4、4:3、4:5、5:4、9:16、16:9、21:9、1:4、4:1、1:8、8:1）。背景可选自动、透明或不透明。思考强度有 minimal、medium、high 三档，仅在接口支持时发送。
 
-创作页通过“任务”切换生成或编辑、图层拆分、对象分割和分层 SVG。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
+创作页通过“任务”切换生成或编辑、图层拆分、对象分割、分层 SVG 和云端超分。MCP 的 `get_model` 通过 `capabilities.imageTasks` 给出当前渠道的互斥任务、对应参数值和提示词要求。专用任务按界面顺序发送图片，不套用生成或编辑模式的指令。切换任务不会清除已填写的提示词、图片和蒙版。如存在不支持的蒙版，提交前需移除它。
 
 Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑、黑色保留。至少选择一个编辑像素。底图是发送的第一张图。Google 要求底图在 512×512 至 2K 的像素预算内，宽高比不超过 8:1。
 
@@ -89,3 +89,14 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 - [Comfy Router](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json) 同样使用 `svg_layering=true`，请求 `SVG_LAYERING` 和 `["TEXT","IMAGE"]`。优先取最终 `image/svg+xml` 文件。仅返回绘制过程时按 [Comfy 官方节点](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api_nodes/nodes_gemini.py) 读取最后一次有效的 `toolCall.args.svg_code`。
 - [fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/svg-layering&expand=openapi-3.0) 使用 `svg_layering=true`，调用 `/svg-layering`，输入 `prompt` 和可选的 `image_urls`，读取 `svg.url`。
 - [Runware](https://runware.ai/docs/models/google-gemini-nano-banana-3) 直接使用 `outputFormat=SVG`，限 1K 和 2K。
+
+## 云端超分
+
+在创作页选择“云端超分”，或传入 `upscale=true`。与本地超分独立。仅传入图片，保留宽高比，无提示词、蒙版、搜索、思考强度或背景。目标 `resolution` 可选 2K（默认）、4K、8K。按输入顺序每图返回一个结果。目标档位不保证固定边长，倍率由模型依据输入尺寸决定。
+
+- [Google](https://ai.google.dev/gemini-api/docs/image-generation#direct-upsampling-rules) 接收 1–14 张图片，使用 `generation_config.image_config.task=upscale`，Google Batch 使用 `generationConfig.imageConfig.task=UPSCALE`。此处仅接入本次选择的图片，不续接上一轮。
+- [fal](https://api.fal.ai/v1/models?endpoint_id=google/nano-banana-3/upsample&expand=openapi-3.0) 调用 `/upsample`，发送 1–14 个 `image_urls`、目标分辨率及可选格式、审核和内嵌结果设置。
+- [Runware](https://runware.ai/docs/models/google-gemini-nano-banana-3) 发送单张 `inputs.referenceImages`、`settings.task=upscale` 和 `resolution`，不发送 `positivePrompt`、宽高或数量。实测由 1024×1024 得到 2048×2048，再以该结果为输入得到 8192×8192。
+- [Comfy Router 契约](https://docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json) 列出 `UPSCALE`，2026-12-12 实测 2K 和 4K 的纯图片请求均返回 HTTP 400，提示不支持系统指令。省略系统指令仍能复现，暂不提供入口。OpenRouter 没有声明该任务。
+
+按准备后的发送副本验证边长 16–16384 px，总像素不超过 8192²，长宽比不超过 8:1。8K 需要按两边分别向上取整计算的 32×32 分块数超过 2048。Google 的模型规则也接受长边至少 4096 px 的输入。若图片过小，先选择 2K，再对结果单独执行 8K。

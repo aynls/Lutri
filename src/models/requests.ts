@@ -34,7 +34,7 @@ export function runware(
       taskUUID: context.taskId,
       includeCost: true,
       model,
-      positivePrompt: context.prompt,
+      ...(settings.task === "upscale" ? {} : { positivePrompt: context.prompt }),
       ...(context.images.length || Object.keys(inputs).length
         ? {
             inputs: {

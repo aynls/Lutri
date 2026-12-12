@@ -125,6 +125,7 @@ export const combination: ModelCombination = {
       system_prompt: "systemPrompt",
       safety_tolerance: "safetyTolerance",
     });
+    if (context.draft.parameters.upscale) settings.task = "upscale";
     return runware("google:gemini-nano-banana@3", p, context, settings);
   },
 };

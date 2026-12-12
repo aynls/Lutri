@@ -71,6 +71,8 @@ export interface ImageTask {
   value: true | string;
   label: Localized;
   prompt?: "optional" | "none";
+  resolutions?: string[];
+  perImage?: boolean;
 }
 
 export type MaskBounds = readonly [top: number, left: number, bottom: number, right: number];
