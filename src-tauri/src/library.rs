@@ -393,7 +393,7 @@ pub fn asset_copy(
 ) -> Result<(), String> {
     let entry = assets::entry(&store, &id)?;
     let path = entry["path"].as_str().ok_or("Missing image")?;
-    let image = decode_image(Path::new(path))?.into_rgba8();
+    let image = decode_image(Path::new(path), false)?.pixels.into_rgba8();
     let (width, height) = image.dimensions();
     clipboard.with(|clipboard| {
         clipboard.set_image(arboard::ImageData {
@@ -478,22 +478,16 @@ pub fn staging_purge(
     Ok(ids)
 }
 
-fn decode_image(path: &Path) -> Result<image::DynamicImage, String> {
+fn decode_image(path: &Path, thumbnail: bool) -> Result<assets::ImageRender, String> {
     if !path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
     {
         let reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
-        return assets::decode_oriented(reader);
+        return Ok(assets::ImageRender::raster(assets::decode_oriented(reader)?, thumbnail));
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mut options = resvg::usvg::Options::default();
-    options.fontdb_mut().load_system_fonts();
-    let tree = resvg::usvg::Tree::from_data(&bytes, &options).map_err(|e| e.to_string())?;
-    let size = tree.size().to_int_size();
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("Invalid SVG size")?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
-    image::load_from_memory(&pixmap.encode_png().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    assets::ImageRender::svg(&bytes, thumbnail)
 }
 
 fn rows(store: &Store) -> Result<Vec<(String, String, Value)>, String> {
@@ -598,12 +592,12 @@ fn library_maintain_inner(store: &Store, action: String) -> Result<Value, String
             entry["bytes"] = json!(bytes);
             if action == "thumbnails" {
                 if let Ok(paths) = crate::local_resources::safe_paths(&root, &id, &entry) {
-                    let image = decode_image(&image_path)?;
+                    let image = decode_image(&image_path, true)?;
                     image
-                        .thumbnail(480, 480)
+                        .pixels
                         .save_with_format(&paths.thumbnail, image::ImageFormat::Png)
                         .map_err(|e| e.to_string())?;
-                    dimensions = Some((image.width(), image.height()));
+                    dimensions = Some(image.dimensions);
                     repaired += 1;
                 }
             }

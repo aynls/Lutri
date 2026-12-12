@@ -104,6 +104,57 @@ pub(crate) fn save_generated_with_id(store: &Store, bytes: &[u8], id: String) ->
     save_image_with_id(store, bytes, "generated", id, "assets", false)
 }
 
+pub(crate) struct ImageRender {
+    pub dimensions: (u32, u32),
+    pub pixels: DynamicImage,
+}
+
+const THUMBNAIL: u32 = 480;
+
+impl ImageRender {
+    pub fn raster(image: DynamicImage, thumbnail: bool) -> Self {
+        Self {
+            dimensions: image.dimensions(),
+            pixels: if thumbnail {
+                image.thumbnail(THUMBNAIL, THUMBNAIL)
+            } else {
+                image
+            },
+        }
+    }
+
+    pub fn svg(bytes: &[u8], thumbnail: bool) -> Result<Self, String> {
+        let mut options = resvg::usvg::Options::default();
+        // Generated documents may contain external links. Only resolve embedded image data.
+        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        options.fontdb_mut().load_system_fonts();
+        let tree = resvg::usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
+        let size = tree.size().to_int_size();
+        // Rasterize the preview directly at display size, even on an 8K canvas.
+        let scale = if thumbnail {
+            THUMBNAIL as f32 / tree.size().width().max(tree.size().height())
+        } else {
+            1.
+        };
+        let width = (tree.size().width() * scale).round().max(1.) as u32;
+        let height = (tree.size().height() * scale).round().max(1.) as u32;
+        image::Limits::default()
+            .reserve_buffer(width, height, image::ColorType::Rgba8)
+            .map_err(|e| e.to_string())?;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or("Invalid SVG dimensions")?;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        let png = pixmap.encode_png().map_err(|e| e.to_string())?;
+        Ok(Self {
+            dimensions: (size.width(), size.height()),
+            pixels: image::load_from_memory_with_format(&png, ImageFormat::Png).map_err(|e| e.to_string())?,
+        })
+    }
+}
+
 fn save_image_with_id(
     store: &Store,
     bytes: &[u8],
@@ -118,27 +169,16 @@ fn save_image_with_id(
     }
     let (decoded, extension, media_type) = match image::guess_format(bytes) {
         Ok(format) => (
-            decode_oriented(ImageReader::with_format(Cursor::new(bytes), format))?,
+            ImageRender::raster(
+                decode_oriented(ImageReader::with_format(Cursor::new(bytes), format))?,
+                true,
+            ),
             format.extensions_str()[0],
             format.to_mime_type(),
         ),
-        Err(_) => {
-            let mut options = resvg::usvg::Options::default();
-            options.fontdb_mut().load_system_fonts();
-            let tree = resvg::usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
-            let size = tree.size().to_int_size();
-            let mut pixmap =
-                resvg::tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("Invalid SVG dimensions")?;
-            resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
-            let png = pixmap.encode_png().map_err(|e| e.to_string())?;
-            (
-                image::load_from_memory_with_format(&png, ImageFormat::Png).map_err(|e| e.to_string())?,
-                "svg",
-                "image/svg+xml",
-            )
-        }
+        Err(_) => (ImageRender::svg(bytes, true)?, "svg", "image/svg+xml"),
     };
-    let (width, height) = decoded.dimensions();
+    let (width, height) = decoded.dimensions;
     let root = store.library.read().map_err(|e| e.to_string())?;
     if !root.is_dir() {
         return Err("Library folder is unavailable".into());
@@ -147,7 +187,7 @@ fn save_image_with_id(
     let thumbnail = root.join("thumbnails").join(format!("{id}.png"));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     decoded
-        .thumbnail(480, 480)
+        .pixels
         .save_with_format(&thumbnail, ImageFormat::Png)
         .map_err(|e| e.to_string())?;
     let mut entry = json!({
@@ -481,4 +521,21 @@ pub async fn assets_export(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_thumbnail_preserves_canvas_dimensions_and_transparency() {
+        let source = br#"<svg xmlns="http://www.w3.org/2000/svg" width="8192" height="4096">
+            <rect width="4096" height="4096" fill="red"/>
+        </svg>"#;
+        let preview = ImageRender::svg(source, true).unwrap();
+        assert_eq!(preview.dimensions, (8192, 4096));
+        assert_eq!(preview.pixels.dimensions(), (480, 240));
+        assert_eq!(preview.pixels.get_pixel(80, 120).0, [255, 0, 0, 255]);
+        assert_eq!(preview.pixels.get_pixel(400, 120).0, [0, 0, 0, 0]);
+    }
 }
