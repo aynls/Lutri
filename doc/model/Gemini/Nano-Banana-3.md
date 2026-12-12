@@ -65,7 +65,7 @@ Google、fal、Runware 的蒙版使用与底图同尺寸的 PNG，白色编辑�
 
 - Google（含 Batch）、Comfy 和 Runware 通过提示词要求按堆叠顺序返回补全后的背景、保持原位置和比例的透明前景。默认使用 high 思考强度。普通请求指定 PNG，Google Batch 不传输出 MIME。Google 和 Comfy 按图片响应顺序读取。Runware 主图为底层，其余图层读取 `outputs.layers[].url` 和 `zIndex`。
 - fal 使用 `POST https://queue.fal.run/google/nano-banana-3/layer-decomposition`。发送 `image_url`、`num_layers`、可选 `prompt` 及分辨率、比例、思考强度、种子、审核容忍度和内嵌结果设置。按 `layers[].url` 顺序读取。
-- 每组按一个创作结果交付。全画布图层采用归一化范围 `[0,0,1000,1000]`，复用现有图层导出，在指定目录下生成 `Lutri-<结果 ID>/composite.png` 和 `layers.psd`。OpenRouter 端点只声明单图输出，不提供此选项。
+- 每组按一个创作结果交付。全画布图层采用归一化范围 `[0,0,1000,1000]`，尺寸必须相同，按原像素导出。支持最高 8192² 像素的画布，在指定目录下生成 `Lutri-<结果 ID>/composite.png` 和 `layers.psd`。8K 方图六层的未压缩 PSD 约 1.88 GB。OpenRouter 端点只声明单图输出，不提供此选项。
 
 ## 对象分割
 

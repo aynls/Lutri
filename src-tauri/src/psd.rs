@@ -110,7 +110,7 @@ pub fn write(path: &Path, layers: &[Layer], composite: &RgbaImage) -> Result<(),
             length(&mut writer, extra)?;
         }
         for layer in layers {
-            let image = image::open(&layer.path).map_err(io::Error::other)?.to_rgba8();
+            let image = image::open(&layer.path).map_err(io::Error::other)?.into_rgba8();
             let [left, top, right, bottom] = layer.bounds;
             if image.dimensions() != (right - left, bottom - top) {
                 return Err(io::Error::other("invalid_layer_bounds"));

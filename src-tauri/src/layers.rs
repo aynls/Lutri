@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayerSource {
@@ -158,22 +161,31 @@ fn resize_layer(image: RgbaImage, width: u32, height: u32) -> RgbaImage {
     })
 }
 
+fn validate_canvas(width: u32, height: u32, full_canvas: bool) -> Result<(), String> {
+    // Registered Nano Banana layers never go through the float resampler. At the
+    // largest preset six RGBA layers plus the composite still fit a classic PSD.
+    let max_pixels: u64 = if full_canvas { 8192 * 8192 } else { 36_000_000 };
+    if width == 0 || height == 0 || width > 30000 || height > 30000 || u64::from(width) * u64::from(height) > max_pixels
+    {
+        return Err("invalid_layer_result".into());
+    }
+    Ok(())
+}
+
 fn compose_and_save(
     store: &Store,
     id: String,
     directory: String,
     staging: PathBuf,
     sources: Vec<LayerSource>,
+    full_canvas: bool,
 ) -> Result<Value, String> {
-    let mut canvas = image::open(staging.join("0.png"))
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
-    let (width, height) = canvas.dimensions();
-    if width > 30000 || height > 30000 || width as u64 * height as u64 > 36_000_000 {
-        return Err("invalid_layer_result".into());
-    }
+    let base = staging.join("0.png");
+    let (width, height) = image::image_dimensions(&base).map_err(|e| e.to_string())?;
+    validate_canvas(width, height, full_canvas)?;
+    let mut canvas = image::open(&base).map_err(|e| e.to_string())?.into_rgba8();
     let mut layers = vec![psd::Layer {
-        path: staging.join("0.png"),
+        path: base,
         bounds: [0, 0, width, height],
         name: sources[0]
             .name
@@ -182,14 +194,20 @@ fn compose_and_save(
             .unwrap_or_else(|| "Base".into()),
     }];
     for layer in sources.iter().skip(1) {
-        let image = image::open(staging.join(format!("{}.png", layer.z_index)))
-            .map_err(|e| e.to_string())?
-            .to_rgba8();
+        let mut path = staging.join(format!("{}.png", layer.z_index));
+        let image = image::open(&path).map_err(|e| e.to_string())?.into_rgba8();
         let [l, t, r, b] = bounds(layer, width, height)?;
-        let resized = resize_layer(image, r - l, b - t);
-        imageops::overlay(&mut canvas, &resized, l as i64, t as i64);
-        let path = staging.join(format!("{}-tile.png", layer.z_index));
-        write_atomic(&path, &encode_png(&DynamicImage::ImageRgba8(resized))?)?;
+        if full_canvas && ([l, t, r, b] != [0, 0, width, height] || image.dimensions() != (width, height)) {
+            return Err("invalid_layer_bounds".into());
+        }
+        if image.dimensions() == (r - l, b - t) {
+            imageops::overlay(&mut canvas, &image, l as i64, t as i64);
+        } else {
+            let resized = resize_layer(image, r - l, b - t);
+            imageops::overlay(&mut canvas, &resized, l as i64, t as i64);
+            path = staging.join(format!("{}-tile.png", layer.z_index));
+            write_atomic(&path, &encode_png(&DynamicImage::ImageRgba8(resized))?)?;
+        }
         layers.push(psd::Layer {
             path,
             bounds: [l, t, r, b],
@@ -252,6 +270,7 @@ pub async fn layer_result_save(
     result_id: String,
     mut sources: Vec<LayerSource>,
     max_layers: usize,
+    full_canvas: bool,
 ) -> Result<Value, String> {
     use tauri::Manager;
     let id = uuid::Uuid::parse_str(&result_id)
@@ -261,6 +280,7 @@ pub async fn layer_result_save(
     sources.sort_by_key(|layer| layer.z_index);
     let mut indices = HashSet::new();
     if !(1..=99).contains(&max_layers)
+        || (full_canvas && !(3..=6).contains(&sources.len()))
         || sources.len() < 2
         || sources.len() > max_layers + 1
         || sources[0].z_index != 0
@@ -298,7 +318,14 @@ pub async fn layer_result_save(
     }
     let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        compose_and_save(&worker_app.state::<Store>(), id, directory, staging, sources)
+        compose_and_save(
+            &worker_app.state::<Store>(),
+            id,
+            directory,
+            staging,
+            sources,
+            full_canvas,
+        )
     })
     .await
     .map_err(|e| e.to_string())?

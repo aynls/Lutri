@@ -286,6 +286,7 @@ export async function downloadResults(task: GenerationTask) {
             resultId: result.id,
             sources: layerSources,
             maxLayers,
+            fullCanvas: combination.layerDecomposition?.fullCanvas === true,
           },
         );
         asset = saved.asset;
